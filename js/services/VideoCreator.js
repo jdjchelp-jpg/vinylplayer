@@ -1,0 +1,793 @@
+/**
+ * VideoCreator — owns the "Video Creator" modal: theme browser with live
+ * previews, layout/aspect/resolution pickers, per-element visibility,
+ * custom theme editor, and the entry point into ExportEngine.
+ */
+
+import { VideoComposer } from './VideoComposer.js';
+import {
+    THEMES, THEME_MAP, CATEGORIES, DEFAULT_ELEMENTS,
+    loadCustomThemes, saveCustomThemes, deleteCustomTheme,
+    loadFavorites, saveFavorites, newCustomTheme,
+} from './themes.js';
+import { fmtTime } from './VideoComposer.js';
+
+const ELEMENT_LABELS = [
+    ['collectionTitle', 'Collection title'],
+    ['songTitle', 'Song title'],
+    ['artist', 'Artist name'],
+    ['artwork', 'Album artwork'],
+    // Chapter number/title/timestamps/list are governed by the two
+    // "chapter shows" mode selectors at the top of this tab.
+    ['currentTime', 'Current playback time'],
+    ['totalTime', 'Total duration'],
+    ['progressBar', 'Progress bar'],
+    ['vinyl', 'Vinyl record'],
+    ['tonearm', 'Tonearm'],
+    ['animations', 'Decorative animations'],
+    ['attribution', '"Made with Vinyl Player" credit'],
+];
+
+const ASPECTS = [
+    { id: '16:9', label: '16:9', ratio: 16 / 9 },
+    { id: '9:16', label: '9:16', ratio: 9 / 16 },
+    { id: '1:1', label: '1:1', ratio: 1 },
+    { id: '4:5', label: '4:5', ratio: 4 / 5 },
+];
+
+const RESOLUTIONS = [
+    { label: '480p', short: 480 },
+    { label: '720p', short: 720 },
+    { label: '1080p', short: 1080 },
+    { label: '1440p', short: 1440 },
+    { label: '4K', short: 2160 },
+];
+
+export class VideoCreator {
+    constructor(player) {
+        this.player = player;
+        this.composer = new VideoComposer();
+        this.config = {
+            theme: THEME_MAP.get('midnight'),
+            layout: 'side',
+            vinylSide: 'left',
+            elements: { ...DEFAULT_ELEMENTS },
+            collectionTitle: '',
+            chapterDisplay: { featured: 'both', list: 'both' },
+        };
+        this.aspect = ASPECTS[0];
+        this.resolutionIndex = 2; // 1080p
+        this.fps = 30;
+        this.favorites = loadFavorites();
+        this.customThemes = loadCustomThemes();
+        this.selectedCustomId = null;
+        this.search = '';
+        this.category = 'all';
+        this._previewRAF = null;
+        this._cardAnimations = new Map();
+        this._buildDOM();
+    }
+
+    /* ---------------- DOM ---------------- */
+
+    _buildDOM() {
+        const modal = document.getElementById('exportModal');
+        if (!modal) return;
+        modal.innerHTML = `
+        <div class="modal-content vc-modal">
+            <div class="vc-header">
+                <h2>&#127916; Video Creator</h2>
+            </div>
+            <div class="vc-grid">
+                <div class="vc-preview-col">
+                    <div class="vc-preview-frame"><canvas id="vcPreview"></canvas></div>
+                    <div class="vc-preview-meta" id="vcPreviewMeta"></div>
+                </div>
+                <div class="vc-controls-col">
+                    <div class="vc-tabs" id="vcTabs">
+                        <button data-tab="theme" class="active" type="button">Theme</button>
+                        <button data-tab="layout" type="button">Layout</button>
+                        <button data-tab="elements" type="button">Elements</button>
+                        <button data-tab="export" type="button">Export</button>
+                    </div>
+                    <div class="vc-tabpanel active" data-panel="theme">
+                        <div class="vc-theme-toolbar">
+                            <input type="text" id="vcThemeSearch" placeholder="Search themes...">
+                            <button class="vc-btn small" id="vcCustomNewBtn" type="button">+ Create theme</button>
+                        </div>
+                        <div class="vc-cats" id="vcCategories"></div>
+                        <div class="vc-themegrid" id="vcThemeGrid"></div>
+                    </div>
+                    <div class="vc-tabpanel" data-panel="layout">
+                        <div class="vc-field">
+                            <span class="vc-label">Composition</span>
+                            <div class="vc-segmented" id="vcLayoutSeg">
+                                <button data-layout="side" class="active" type="button">Side-by-side</button>
+                                <button data-layout="centered" type="button">Centered</button>
+                                <button data-layout="playlist" type="button">Playlist panel</button>
+                                <button data-layout="minimal" type="button">Minimal</button>
+                            </div>
+                        </div>
+                        <div class="vc-field" id="vcVinylSideField">
+                            <span class="vc-label">Vinyl position</span>
+                            <div class="vc-segmented" id="vcVinylSideSeg">
+                                <button data-side="left" class="active" type="button">Left</button>
+                                <button data-side="right" type="button">Right</button>
+                            </div>
+                        </div>
+                        <div class="vc-field">
+                            <span class="vc-label">Aspect ratio</span>
+                            <div class="vc-segmented" id="vcAspectSeg"></div>
+                        </div>
+                        <label class="vc-field">
+                            <span class="vc-label">Collection title (optional)</span>
+                            <input type="text" id="vcCollectionTitle" maxlength="60" placeholder="e.g. Christmas Collection">
+                        </label>
+                    </div>
+                    <div class="vc-tabpanel" data-panel="elements">
+                        <div class="vc-field">
+                            <span class="vc-label">Featured chapter shows</span>
+                            <div class="vc-segmented vc-chapter-mode" id="vcFeaturedModeSeg">
+                                <button data-mode="both" class="active" type="button">Chapter + time</button>
+                                <button data-mode="chapter" type="button">Chapter only</button>
+                                <button data-mode="timestamp" type="button">Timestamp only</button>
+                                <button data-mode="hidden" type="button">Hidden</button>
+                            </div>
+                        </div>
+                        <div class="vc-field">
+                            <span class="vc-label">Chapter list shows</span>
+                            <div class="vc-segmented vc-chapter-mode" id="vcListModeSeg">
+                                <button data-mode="both" class="active" type="button">Numbers + times</button>
+                                <button data-mode="chapter" type="button">Numbers only</button>
+                                <button data-mode="timestamp" type="button">Timestamps only</button>
+                                <button data-mode="hidden" type="button">Hidden</button>
+                            </div>
+                        </div>
+                        <div class="vc-elements" id="vcElements"></div>
+                        <button class="vc-btn small" id="vcAllOnBtn" type="button">All on</button>
+                        <button class="vc-btn small" id="vcAllOffBtn" type="button">All off</button>
+                    </div>
+                    <div class="vc-tabpanel" data-panel="export">
+                        <div class="vc-field">
+                            <span class="vc-label">Frame rate</span>
+                            <div class="export-fps-row" id="vcFpsRow">
+                                <button class="export-fps-btn" data-fps="15" type="button">15<span class="export-fps-tag">fastest</span></button>
+                                <button class="export-fps-btn" data-fps="24" type="button">24<span class="export-fps-tag">faster</span></button>
+                                <button class="export-fps-btn selected" data-fps="30" type="button">30<span class="export-fps-tag">smoothest</span></button>
+                            </div>
+                        </div>
+                        <label class="vc-field">
+                            <span class="vc-label">Background image (optional)</span>
+                            <input type="file" id="exportBackgroundInput" accept="image/png,image/jpeg,image/webp">
+                        </label>
+                        <div class="vc-field">
+                            <span class="vc-label">Resolution</span>
+                            <div class="export-resolution-grid vc-resgrid" id="vcResGrid"></div>
+                        </div>
+                        <div class="vc-engine-note" id="vcEngineNote"></div>
+                        <button class="vc-btn primary" id="vcStartExportBtn" type="button">Start Export</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-buttons">
+                <button class="modal-btn secondary" id="exportModalCloseBtn">Close</button>
+            </div>
+        </div>
+        <div class="modal" id="vcThemeEditor" style="display:none;">
+            <div class="modal-content vc-editor">
+                <h3>Custom Theme</h3>
+                <div class="vc-editor-grid">
+                    <label>Name <input type="text" id="vcTName" maxlength="30"></label>
+                    <label>Background top <input type="color" id="vcTBgTop"></label>
+                    <label>Background bottom <input type="color" id="vcTBgBottom"></label>
+                    <label>Accent colour <input type="color" id="vcTAccent"></label>
+                    <label>Particle <select id="vcTShape"></select></label>
+                    <label>Motion <select id="vcTMotion">
+                        <option value="fall">Falling</option><option value="rise">Rising</option>
+                        <option value="drift">Drifting fog</option><option value="twinkle">Twinkling</option>
+                        <option value="burst">Fireworks</option><option value="float">Floating</option>
+                        <option value="flicker">Flickering</option>
+                    </select></label>
+                    <label>Particle colour <input type="color" id="vcTColor"></label>
+                    <label class="vc-slider">Density <input type="range" id="vcTCount" min="5" max="200" step="5"></label>
+                    <label class="vc-slider">Size <input type="range" id="vcTSize" min="2" max="20" step="1"></label>
+                    <label class="vc-slider">Speed <input type="range" id="vcTSpeed" min="20" max="250" step="5"></label>
+                    <label class="vc-slider">Opacity <input type="range" id="vcTOpacity" min="10" max="100" step="5"></label>
+                    <label class="vc-slider">Direction sway <input type="range" id="vcTDrift" min="0" max="100" step="5"></label>
+                    <label>Preview <canvas id="vcTEditorPreview" width="192" height="108"></canvas></label>
+                </div>
+                <div class="modal-buttons">
+                    <button class="modal-btn secondary" id="vcTDuplicateBtn">Duplicate</button>
+                    <button class="modal-btn secondary" id="vcTDeleteBtn">Delete</button>
+                    <button class="modal-btn secondary" id="vcTResetBtn">Reset</button>
+                    <button class="modal-btn secondary" id="vcTExportBtn">Export JSON</button>
+                    <label class="modal-btn secondary" style="cursor:pointer">Import JSON<input type="file" id="vcTImportInput" accept="application/json" hidden></label>
+                    <button class="modal-btn" id="vcTSaveBtn">Save</button>
+                    <button class="modal-btn secondary" id="vcTCloseBtn">Close</button>
+                </div>
+            </div>
+        </div>`;
+
+        this._wireTabs();
+        this._wireThemeBrowser();
+        this._wireLayoutControls();
+        this._wireElements();
+        this._wireExportTab();
+        this._wireThemeEditor();
+        // The creator is a full-screen workspace; keep the preview fitted on resize.
+        window.addEventListener('resize', () => this._sizePreview());
+    }
+
+    _wireTabs() {
+        const tabs = document.getElementById('vcTabs');
+        tabs.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-tab]');
+            if (!btn) return;
+            tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+            document.querySelectorAll('.vc-tabpanel').forEach(p =>
+                p.classList.toggle('active', p.dataset.panel === btn.dataset.tab));
+        });
+    }
+
+    _wireThemeBrowser() {
+        const search = document.getElementById('vcThemeSearch');
+        search.addEventListener('input', () => { this.search = search.value.toLowerCase(); this._renderThemeGrid(); });
+        const cats = document.getElementById('vcCategories');
+        cats.innerHTML = CATEGORIES.filter(c => c.id !== 'custom' && c.id !== 'favorites')
+            .map(c => `<button class="vc-cat ${c.id === 'all' ? 'active' : ''}" data-cat="${c.id}" type="button">${c.label}</button>`).join('')
+            + `<button class="vc-cat" data-cat="favorites" type="button">★ Favourites</button>`
+            + `<button class="vc-cat" data-cat="custom" type="button">My Themes</button>`;
+        cats.addEventListener('click', (e) => {
+            const btn = e.target.closest('.vc-cat');
+            if (!btn) return;
+            this.category = btn.dataset.cat;
+            cats.querySelectorAll('.vc-cat').forEach(b => b.classList.toggle('active', b === btn));
+            this._renderThemeGrid();
+        });
+        const grid = document.getElementById('vcThemeGrid');
+        grid.addEventListener('click', (e) => {
+            const fav = e.target.closest('.vc-themefav');
+            if (fav) {
+                const id = fav.dataset.id;
+                this.favorites.has(id) ? this.favorites.delete(id) : this.favorites.add(id);
+                saveFavorites(this.favorites);
+                this._renderThemeGrid();
+                return;
+            }
+            const edit = e.target.closest('.vc-edit');
+            if (edit) { this._openEditor(edit.dataset.id); return; }
+            const del = e.target.closest('.vc-del');
+            if (del) {
+                if (confirm(`Delete theme "${del.dataset.name}"?`)) {
+                    this.customThemes = deleteCustomTheme(del.dataset.id);
+                    if (this.config.theme && this.config.theme.id === del.dataset.id) {
+                        this.config.theme = THEME_MAP.get('midnight');
+                    }
+                    this._renderThemeGrid();
+                }
+                return;
+            }
+            const card = e.target.closest('.vc-themecard');
+            if (card) this._selectTheme(card.dataset.id);
+        });
+        grid.addEventListener('mouseenter', (e) => {
+            const card = e.target.closest('.vc-themecard');
+            if (card) this._animateCard(card, true);
+        }, true);
+        grid.addEventListener('mouseleave', (e) => {
+            const card = e.target.closest('.vc-themecard');
+            if (card) this._animateCard(card, false);
+        }, true);
+        document.getElementById('vcCustomNewBtn').addEventListener('click', () => this._openEditor());
+        this._renderCategories();
+    }
+
+    _renderCategories() { /* categories rendered in _wireThemeBrowser */ }
+
+    _themeList() {
+        let list = [...THEMES, ...this.customThemes];
+        if (this.category === 'favorites') list = list.filter(t => this.favorites.has(t.id));
+        else if (this.category === 'custom') list = list.filter(t => t.custom);
+        else if (this.category !== 'all') list = list.filter(t => t.category === this.category);
+        if (this.search) {
+            const s = this.search;
+            list = list.filter(t => (t.name + ' ' + (t.tags || '') + ' ' + t.category).toLowerCase().includes(s));
+        }
+        return list;
+    }
+
+    _renderThemeGrid() {
+        const grid = document.getElementById('vcThemeGrid');
+        grid.innerHTML = '';
+        const list = this._themeList();
+        if (!list.length) {
+            grid.innerHTML = '<div class="vc-empty">No themes match.</div>';
+            return;
+        }
+        const W = 168, H = Math.round(W * (this.aspect.ratio > 1 ? 9 / 16 : this.aspect.ratio));
+        for (const theme of list) {
+            const selected = this.config.theme && this.config.theme.id === theme.id;
+            const card = document.createElement('div');
+            card.className = 'vc-themecard' + (selected ? ' selected' : '');
+            card.dataset.id = theme.id;
+            card.innerHTML = `
+                <canvas width="${W}" height="${H}"></canvas>
+                <div class="vc-themeinfo">
+                    <span class="vc-themename">${theme.emoji} ${this._esc(theme.name)}</span>
+                    <span class="vc-themefav ${this.favorites.has(theme.id) ? 'on' : ''}" data-id="${theme.id}" title="Favourite">★</span>
+                    ${theme.custom ? `<span class="vc-edit" data-id="${theme.id}" title="Edit">✎</span><span class="vc-del" data-id="${theme.id}" data-name="${this._esc(theme.name)}" title="Delete">✕</span>` : ''}
+                </div>`;
+            grid.appendChild(card);
+            this._paintCard(card.querySelector('canvas'), theme);
+        }
+    }
+
+    _paintCard(canvas, theme) {
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const state = this._demoState();
+        // Thumbnails never show the tonearm; tonearm stays configurable in the
+        // actual composition.
+        const cfg = { theme, layout: this.config.layout, vinylSide: this.config.vinylSide, elements: { ...this.config.elements, attribution: false, tonearm: false }, collectionTitle: this.config.collectionTitle, chapterDisplay: this.config.chapterDisplay };
+        const composer = this._cardComposer || (this._cardComposer = new VideoComposer());
+        composer.ensureAssets().then(() => {
+            composer.setBackground(this._bgImage);
+            composer.setTheme(theme, canvas.width, canvas.height);
+            composer.render(ctx, canvas.width, canvas.height, state, cfg, 2.5);
+        });
+    }
+
+    _animateCard(card, on) {
+        const id = card.dataset.id;
+        if (on) {
+            if (this._cardAnimations.has(id)) return;
+            const canvas = card.querySelector('canvas');
+            const theme = this._themeList().find(t => t.id === id);
+            if (!theme) return;
+            const composer = this._hoverComposer || (this._hoverComposer = new VideoComposer());
+            let raf;
+            const loop = (now) => {
+                if (!card.isConnected) { cancelAnimationFrame(raf); this._cardAnimations.delete(id); return; }
+                composer.ensureAssets().then(() => {
+                    composer.setBackground(this._bgImage);
+                    composer.setTheme(theme, canvas.width, canvas.height);
+                    composer.render(canvas.getContext('2d', { alpha: false }), canvas.width, canvas.height, this._demoState(), { theme, layout: this.config.layout, vinylSide: this.config.vinylSide, elements: { ...this.config.elements, tonearm: false }, collectionTitle: '', chapterDisplay: this.config.chapterDisplay }, now / 1000);
+                });
+                raf = requestAnimationFrame(loop);
+            };
+            raf = requestAnimationFrame(loop);
+            this._cardAnimations.set(id, raf);
+        } else {
+            const raf = this._cardAnimations.get(id);
+            if (raf) { cancelAnimationFrame(raf); this._cardAnimations.delete(id); }
+            const theme = this._themeList().find(t => t.id === id);
+            if (theme) this._paintCard(card.querySelector('canvas'), theme);
+        }
+    }
+
+    _wireLayoutControls() {
+        document.getElementById('vcLayoutSeg').addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-layout]');
+            if (!btn) return;
+            this.config.layout = btn.dataset.layout;
+            this._refreshSeg('vcLayoutSeg', 'layout');
+            document.getElementById('vcVinylSideField').style.display = this.config.layout === 'side' ? '' : 'none';
+            this._renderThemeGrid();
+        });
+        document.getElementById('vcVinylSideSeg').addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-side]');
+            if (!btn) return;
+            this.config.vinylSide = btn.dataset.side;
+            this._refreshSeg('vcVinylSideSeg', 'side');
+            this._renderThemeGrid();
+        });
+        const aspectSeg = document.getElementById('vcAspectSeg');
+        aspectSeg.innerHTML = ASPECTS.map((a, i) => `<button data-aspect="${a.id}" class="${i === 0 ? 'active' : ''}" type="button">${a.label}</button>`).join('');
+        aspectSeg.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-aspect]');
+            if (!btn) return;
+            this.aspect = ASPECTS.find(a => a.id === btn.dataset.aspect);
+            aspectSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+            this._renderResGrid();
+            this._renderThemeGrid();
+            this._sizePreview();
+        });
+        document.getElementById('vcCollectionTitle').addEventListener('input', (e) => {
+            this.config.collectionTitle = e.target.value;
+        });
+    }
+
+    _refreshSeg(segId, attr) {
+        document.getElementById(segId).querySelectorAll('button').forEach(b =>
+            b.classList.toggle('active', b.dataset[attr] === this.config[attr]));
+    }
+
+    _wireElements() {
+        const box = document.getElementById('vcElements');
+        box.innerHTML = ELEMENT_LABELS.map(([key, label]) => `
+            <label class="vc-el ${DEFAULT_ELEMENTS[key] ? 'on' : ''}">
+                <input type="checkbox" data-el="${key}" ${DEFAULT_ELEMENTS[key] ? 'checked' : ''}>
+                <span>${label}</span>
+            </label>`).join('');
+        box.addEventListener('change', (e) => {
+            const cb = e.target.closest('input[data-el]');
+            if (!cb) return;
+            this.config.elements[cb.dataset.el] = cb.checked;
+            cb.closest('.vc-el').classList.toggle('on', cb.checked);
+        });
+        document.getElementById('vcAllOnBtn').addEventListener('click', () => this._setAllElements(true));
+        document.getElementById('vcAllOffBtn').addEventListener('click', () => this._setAllElements(false));
+
+        // Chapter info display modes (featured panel + list, independent)
+        const wireMode = (segId, area) => {
+            document.getElementById(segId).addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-mode]');
+                if (!btn) return;
+                this.config.chapterDisplay[area] = btn.dataset.mode;
+                document.getElementById(segId).querySelectorAll('button').forEach(b =>
+                    b.classList.toggle('active', b === btn));
+            });
+        };
+        wireMode('vcFeaturedModeSeg', 'featured');
+        wireMode('vcListModeSeg', 'list');
+    }
+
+    _setAllElements(on) {
+        for (const [key] of ELEMENT_LABELS) this.config.elements[key] = on;
+        // Chapter info areas follow suit (their mode selectors switch too).
+        this.config.elements.chapterNumber = on;
+        this.config.elements.chapterTitle = on;
+        this.config.elements.chapterTimestamps = on;
+        this.config.elements.chapterList = on;
+        this.config.chapterDisplay.featured = on ? 'both' : 'hidden';
+        this.config.chapterDisplay.list = on ? 'both' : 'hidden';
+        for (const [segId, mode] of [['vcFeaturedModeSeg', this.config.chapterDisplay.featured], ['vcListModeSeg', this.config.chapterDisplay.list]]) {
+            document.querySelectorAll('#' + segId + ' button[data-mode]').forEach(b =>
+                b.classList.toggle('active', b.dataset.mode === mode));
+        }
+        document.querySelectorAll('#vcElements input[data-el]').forEach(cb => {
+            cb.checked = on;
+            cb.closest('.vc-el').classList.toggle('on', on);
+        });
+    }
+
+    _wireExportTab() {
+        document.getElementById('vcFpsRow').addEventListener('click', (e) => {
+            const btn = e.target.closest('.export-fps-btn');
+            if (!btn) return;
+            this.fps = parseInt(btn.dataset.fps, 10) || 30;
+            document.querySelectorAll('#vcFpsRow .export-fps-btn').forEach(b => b.classList.toggle('selected', b === btn));
+        });
+        document.getElementById('exportBackgroundInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) { this._bgImage = null; this.composer.setBackground(null); return; }
+            const img = new Image();
+            img.onload = () => { this._bgImage = img; this.composer.setBackground(img); };
+            img.src = URL.createObjectURL(file);
+        });
+        this._renderResGrid();
+        const note = document.getElementById('vcEngineNote');
+        const hasWC = typeof VideoEncoder !== 'undefined' && typeof AudioEncoder !== 'undefined';
+        note.textContent = hasWC
+            ? '⚡ Turbo engine available — encodes with hardware acceleration, faster than real time. Falls back automatically if a format is unsupported.'
+            : 'This browser will use real-time recording (WebM). For turbo-speed exports use Chrome or Edge.';
+        document.getElementById('vcStartExportBtn').addEventListener('click', () => this._startExport());
+        document.getElementById('exportModalCloseBtn').addEventListener('click', () => this.close());
+    }
+
+    _resolutions() {
+        const ratio = this.aspect.ratio;
+        return RESOLUTIONS.map(r => {
+            let width, height;
+            if (ratio >= 1) { height = r.short; width = Math.round(r.short * ratio / 2) * 2; }
+            else { width = Math.round(r.short * ratio / 2) * 2; height = r.short; }
+            return { label: r.label, width, height };
+        });
+    }
+
+    _renderResGrid() {
+        const grid = document.getElementById('vcResGrid');
+        const list = this._resolutions();
+        grid.innerHTML = list.map((r, i) => `
+            <button class="export-res-btn ${i === this.resolutionIndex ? 'recommended' : ''}" data-index="${i}" type="button">
+                <span class="export-res-label">${r.label}</span>
+                <span class="export-res-detail">${r.width} &times; ${r.height}</span>
+            </button>`).join('');
+        grid.onclick = (e) => {
+            const btn = e.target.closest('.export-res-btn');
+            if (!btn) return;
+            this.resolutionIndex = parseInt(btn.dataset.index, 10);
+            this._renderResGrid();
+        };
+    }
+
+    async _startExport() {
+        const res = this._resolutions()[this.resolutionIndex];
+        this.close();
+        await this.player.exportEngine.startExport({
+            width: res.width,
+            height: res.height,
+            label: res.label,
+            fps: this.fps,
+            background: document.getElementById('exportBackgroundInput')?.files?.[0] || null,
+            config: JSON.parse(JSON.stringify({ ...this.config, theme: { ...this.config.theme } })),
+        });
+    }
+
+    /* ---------------- preview ---------------- */
+
+    async open() {
+        await this.composer.ensureAssets();
+        document.getElementById('exportModal').style.display = 'flex';
+        this._sizePreview();
+        this._renderThemeGrid();
+        this._startPreviewLoop();
+    }
+
+    close() {
+        document.getElementById('exportModal').style.display = 'none';
+        if (this._previewRAF) cancelAnimationFrame(this._previewRAF);
+        this._previewRAF = null;
+    }
+
+    _sizePreview() {
+        const canvas = document.getElementById('vcPreview');
+        if (!canvas) return;
+        // Fit the preview into the preview frame of the full-screen workspace.
+        const frame = canvas.closest('.vc-preview-frame');
+        const ratio = this.aspect.ratio;
+        let availW = 640, availH = 500;
+        if (frame) {
+            const rect = frame.getBoundingClientRect();
+            if (rect.width > 10 && rect.height > 10) {
+                availW = rect.width - 48;   // frame padding
+                availH = rect.height - 32;
+            }
+        }
+        let w = availW, h = w / ratio;
+        if (h > availH) { h = availH; w = h * ratio; }
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        canvas.width = Math.round(w * 2);   // crisp on hi-dpi
+        canvas.height = Math.round(h * 2);
+    }
+
+    _demoState() {
+        const queue = this.player.playlistManager.queue;
+        if (!queue.length) {
+            return {
+                title: 'Song Title', artist: 'Artist Name',
+                artworkImg: null,
+                chapters: [
+                    { title: 'First Song', artist: 'Artist A', start: 0, end: 180 },
+                    { title: 'Second Song', artist: 'Artist B', start: 180, end: 372 },
+                ],
+                currentTime: 95, totalTime: 372,
+            };
+        }
+        // Tracks get real durations once played/prepared. Until then use a
+        // placeholder span per track so the preview still shows the composition.
+        const PLACEHOLDER = 210;
+        const chapters = [];
+        let t = 0;
+        for (const track of queue) {
+            const d = Number(track.duration) || PLACEHOLDER;
+            chapters.push({ title: track.title || 'Untitled', artist: track.author || '', start: t, end: t + d });
+            t += d;
+        }
+        const current = this.player.playlistManager.getCurrentTrack();
+        const idx = Math.max(0, queue.indexOf(current));
+        const media = this.player.isVideo ? this.player.localVideo : this.player.localAudio;
+        return {
+            title: chapters[idx].title,
+            artist: chapters[idx].artist,
+            artworkImg: this.player.albumCoverImg || null,
+            chapters,
+            currentTime: Math.min(chapters[idx].start + (Number.isFinite(media.currentTime) ? media.currentTime : 0), t),
+            totalTime: t,
+        };
+    }
+
+    _startPreviewLoop() {
+        const loop = (now) => {
+            const modal = document.getElementById('exportModal');
+            if (!modal || modal.style.display === 'none') { this._previewRAF = null; return; }
+            const canvas = document.getElementById('vcPreview');
+            const ctx = canvas.getContext('2d', { alpha: false });
+            const state = this._demoState();
+            this.composer.setBackground(this._bgImage);
+            this.composer.setTheme(this.config.theme, canvas.width, canvas.height);
+            this.composer.render(ctx, canvas.width, canvas.height, state, this.config, now / 1000);
+            const meta = document.getElementById('vcPreviewMeta');
+            const layoutLabels = { side: `Side ${this.config.vinylSide}`, centered: 'Centered', playlist: 'Playlist panel', minimal: 'Minimal' };
+            meta.textContent = `${this.config.theme.emoji} ${this.config.theme.name} • ${layoutLabels[this.config.layout] || this.config.layout} • ${this.aspect.label}`;
+            this._previewRAF = requestAnimationFrame(loop);
+        };
+        this._previewRAF = requestAnimationFrame(loop);
+    }
+
+    _selectTheme(id) {
+        const theme = [...THEMES, ...this.customThemes].find(t => t.id === id);
+        if (!theme) return;
+        this.config.theme = theme;
+        document.getElementById('vcThemeGrid').querySelectorAll('.vc-themecard').forEach(c =>
+            c.classList.toggle('selected', c.dataset.id === id));
+    }
+
+    /* ---------------- custom theme editor ---------------- */
+
+    _openEditor(id) {
+        this._editingId = id || null;
+        const theme = id ? this.customThemes.find(t => t.id === id)
+            : newCustomTheme({ name: 'My Theme ' + (this.customThemes.length + 1) });
+        this._editorTheme = JSON.parse(JSON.stringify(theme));
+        const $ = (x) => document.getElementById(x);
+        $('vcTName').value = theme.name;
+        $('vcTBgTop').value = theme.colors.bgTop;
+        $('vcTBgBottom').value = theme.colors.bgBottom;
+        $('vcTAccent').value = theme.colors.accent;
+        $('vcTShape').innerHTML = ['circle', 'snowflake', 'leaf', 'petal', 'confetti', 'star', 'heart', 'bubble', 'spark', 'egg', 'flower', 'balloon', 'ghost', 'glow']
+            .map(s => `<option value="${s}">${s}</option>`).join('');
+        $('vcTShape').value = theme.particle.shape;
+        $('vcTMotion').value = theme.particle.motion || 'fall';
+        $('vcTColor').value = theme.particle.colors[0];
+        $('vcTCount').value = theme.particle.count;
+        $('vcTSize').value = theme.particle.size;
+        $('vcTSpeed').value = Math.round((theme.particle.speed ?? 1) * 100);
+        $('vcTOpacity').value = Math.round((theme.particle.opacity ?? 0.8) * 100);
+        $('vcTDrift').value = theme.particle.drift ?? 30;
+        $('vcThemeEditor').style.display = 'flex';
+        this._editorLoop();
+    }
+
+    _editorLoop() {
+        const canvas = document.getElementById('vcTEditorPreview');
+        if (document.getElementById('vcThemeEditor').style.display === 'none') { this._editorRAF = null; return; }
+        const composer = this._editorComposer || (this._editorComposer = new VideoComposer());
+        composer.ensureAssets().then(() => {
+            const t = performance.now() / 1000;
+            composer.setTheme(this._editorTheme, canvas.width, canvas.height);
+            composer.render(canvas.getContext('2d', { alpha: false }), canvas.width, canvas.height, this._demoState(), { theme: this._editorTheme, layout: this.config.layout, vinylSide: this.config.vinylSide, elements: this.config.elements, collectionTitle: '' }, t);
+        });
+        this._editorRAF = requestAnimationFrame(() => this._editorLoop());
+    }
+
+    _wireThemeEditor() {
+        const $ = (x) => document.getElementById(x);
+        const sync = () => {
+            this._editorTheme.name = $('vcTName').value || 'My Theme';
+            this._editorTheme.colors.bgTop = $('vcTBgTop').value;
+            this._editorTheme.colors.bgBottom = $('vcTBgBottom').value;
+            this._editorTheme.colors.accent = $('vcTAccent').value;
+            this._editorTheme.particle.shape = $('vcTShape').value;
+            this._editorTheme.particle.motion = $('vcTMotion').value;
+            this._editorTheme.particle.colors = [$('vcTColor').value];
+            this._editorTheme.particle.count = parseInt($('vcTCount').value, 10);
+            this._editorTheme.particle.size = parseInt($('vcTSize').value, 10);
+            this._editorTheme.particle.speed = parseInt($('vcTSpeed').value, 10) / 100;
+            this._editorTheme.particle.opacity = parseInt($('vcTOpacity').value, 10) / 100;
+            this._editorTheme.particle.drift = parseInt($('vcTDrift').value, 10);
+        };
+        $('vcThemeEditor').addEventListener('input', sync);
+        $('vcTSaveBtn').addEventListener('click', () => {
+            sync();
+            // Re-read from storage so we never overwrite newer changes.
+            const list = loadCustomThemes();
+            const i = list.findIndex(t => t.id === this._editorTheme.id);
+            if (i >= 0) list[i] = this._editorTheme; else list.push(this._editorTheme);
+            this.customThemes = list;
+            saveCustomThemes(list);
+            this.config.theme = this._editorTheme;
+            this._renderThemeGrid();
+            $('vcThemeEditor').style.display = 'none';
+            if (this._editorRAF) cancelAnimationFrame(this._editorRAF);
+        });
+        $('vcTDuplicateBtn').addEventListener('click', () => {
+            sync();
+            this._editorTheme = newCustomTheme({ ...JSON.parse(JSON.stringify(this._editorTheme)), name: this._editorTheme.name + ' copy' });
+            $('vcTName').value = this._editorTheme.name;
+        });
+        $('vcTDeleteBtn').addEventListener('click', () => {
+            if (!this._editingId) return;
+            this.customThemes = deleteCustomTheme(this._editingId);
+            this._renderThemeGrid();
+            $('vcThemeEditor').style.display = 'none';
+        });
+        $('vcTResetBtn').addEventListener('click', () => {
+            this._editorTheme = newCustomTheme({ id: this._editorTheme.id, name: this._editorTheme.name });
+            this._openEditorValues();
+        });
+        $('vcTCloseBtn').addEventListener('click', () => {
+            $('vcThemeEditor').style.display = 'none';
+            if (this._editorRAF) cancelAnimationFrame(this._editorRAF);
+        });
+        $('vcTExportBtn').addEventListener('click', () => {
+            sync();
+            const blob = new Blob([JSON.stringify(this._editorTheme, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `${this._editorTheme.id}.json`;
+            a.click();
+        });
+        $('vcTImportInput').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            try {
+                const theme = JSON.parse(await file.text());
+                if (!theme.colors || !theme.particle) throw new Error('Not a Vinyl Player theme file');
+                theme.id = 'custom-' + Date.now().toString(36);
+                theme.custom = true;
+                theme.category = 'custom';
+                this._editorTheme = theme;
+                this._editingId = null;
+                this._openEditorValues();
+            } catch (err) {
+                this.player.showNotification('Import failed: ' + err.message, 'error');
+            }
+            e.target.value = '';
+        });
+    }
+
+    _openEditorValues() {
+        const t = this._editorTheme;
+        const $ = (x) => document.getElementById(x);
+        $('vcTName').value = t.name;
+        $('vcTBgTop').value = t.colors.bgTop;
+        $('vcTBgBottom').value = t.colors.bgBottom;
+        $('vcTAccent').value = t.colors.accent;
+        $('vcTShape').value = t.particle.shape;
+        $('vcTMotion').value = t.particle.motion || 'fall';
+        $('vcTColor').value = t.particle.colors[0];
+        $('vcTCount').value = t.particle.count;
+        $('vcTSize').value = t.particle.size;
+        $('vcTSpeed').value = Math.round((t.particle.speed ?? 1) * 100);
+        $('vcTOpacity').value = Math.round((t.particle.opacity ?? 0.8) * 100);
+        $('vcTDrift').value = t.particle.drift ?? 30;
+    }
+
+    _esc(s) {
+        return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+}
+
+/* ---------------- playlist -> chapter state ---------------- */
+
+/**
+ * Build the export timeline state from the playlist:
+ * chapters = one entry per track with cumulative start/end on the global
+ * timeline, so "current time" and timestamps refer to the exported video.
+ */
+export function buildPlaylistState(player, currentTimeOverride = null) {
+    const queue = player.playlistManager.queue;
+    const chapters = [];
+    let t = 0;
+    for (const track of queue) {
+        const duration = Number(track.duration) || 0;
+        if (duration > 0) {
+            chapters.push({
+                title: track.title || 'Untitled',
+                artist: track.author || '',
+                start: t,
+                end: t + duration,
+                track,
+            });
+            t += duration;
+        }
+    }
+    const total = t;
+    const currentIdx = Math.max(0, queue.findIndex(tr => tr === player.playlistManager.getCurrentTrack()));
+    let current;
+    if (currentTimeOverride != null) current = currentTimeOverride;
+    else {
+        const media = player.isVideo ? player.localVideo : player.localAudio;
+        current = chapters[currentIdx] ? chapters[currentIdx].start + (Number.isFinite(media.currentTime) ? media.currentTime : 0) : 0;
+    }
+    const active = chapters.length ? Math.min(currentIdx, chapters.length - 1) : -1;
+    return {
+        title: chapters[active] ? chapters[active].title : 'Song Title',
+        artist: chapters[active] ? chapters[active].artist : '',
+        artworkImg: player.albumCoverImg || null,
+        chapters,
+        currentTime: Math.min(current, total || 0),
+        totalTime: total,
+    };
+}

@@ -16,7 +16,7 @@ const sendAnalytics = (data = '') => {
 // sendAnalytics(); // Disabled for production deployment
 
 // Инициализируем плеер
-document.addEventListener("DOMContentLoaded", () => new VinylPlayer());
+document.addEventListener("DOMContentLoaded", () => { window.__player = new VinylPlayer(); });
 
 function displayLocalTime() {
     const now = new Date();

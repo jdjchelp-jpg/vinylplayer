@@ -106,6 +106,21 @@ body {
     transition: var(--transition-fast);
 }
 
+/* Empty state shown when a file has no embedded chapters. */
+.chapter-item-empty {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 18px 16px;
+    cursor: default;
+}
+
+.chapter-empty-hint {
+    font-size: 0.8rem;
+    color: var(--clr-text-muted);
+    line-height: 1.45;
+}
+
 .chapter-item:hover,
 .chapter-item.active {
     border-color: rgba(133, 193, 255, 0.46);
@@ -251,10 +266,9 @@ input[type="file"] {
     animation-play-state: running;
 }
 
-/* Loaded rectangular artwork gets a safe circular inset so all lettering and
-   edges remain visible inside the record mask. */
+/* Embedded artwork fills the whole record and is clipped circular by
+   .vinyl-cover's border-radius / clip-path. */
 .vinyl-cover.has-track-cover {
-    background-size: 68% 68% !important;
     background-color: #05070b;
 }
 
@@ -2627,3 +2641,124 @@ body .desc-container {
     font-size: 0.82rem;
     padding: 8px 20px;
 }
+
+/* ================= Video Creator ================= */
+.vc-modal { max-width: min(960px, 96vw); width: min(960px, 96vw); max-height: 92vh; overflow: hidden; }
+.vc-grid { display: flex; gap: 16px; align-items: stretch; min-height: 0; }
+.vc-preview-col { flex: 0 1 54%; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.vc-preview-frame { display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); border-radius: 14px; padding: 10px; width: 100%; min-height: 260px; }
+#vcPreview { display: block; border-radius: 8px; max-width: 100%; }
+.vc-preview-meta { font-size: .8rem; color: var(--clr-text-muted); text-align: center; }
+.vc-controls-col { flex: 1 1 46%; display: flex; flex-direction: column; min-width: 0; max-height: 64vh; }
+.vc-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.vc-tabs button { flex: 1; padding: 8px 4px; border: 1px solid var(--clr-border); background: rgba(255,255,255,.05); color: var(--clr-text); border-radius: 10px; cursor: pointer; font: inherit; }
+.vc-tabs button.active { background: rgba(133,193,255,.22); border-color: rgba(133,193,255,.5); }
+.vc-tabpanel { display: none; overflow-y: auto; flex: 1; min-height: 0; padding-right: 4px; }
+.vc-tabpanel.active { display: block; }
+.vc-theme-toolbar { display: flex; gap: 8px; margin-bottom: 8px; }
+.vc-theme-toolbar input { flex: 1; }
+.vc-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.vc-cat { padding: 4px 10px; font-size: .75rem; border: 1px solid var(--clr-border); background: rgba(255,255,255,.04); color: var(--clr-text-muted); border-radius: 999px; cursor: pointer; }
+.vc-cat.active { background: rgba(133,193,255,.25); color: var(--clr-text); border-color: rgba(133,193,255,.55); }
+.vc-themegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.vc-themecard { position: relative; border: 2px solid transparent; border-radius: 12px; overflow: hidden; cursor: pointer; background: rgba(255,255,255,.04); transition: var(--transition-fast); }
+.vc-themecard:hover { border-color: rgba(255,255,255,.35); transform: translateY(-2px); }
+.vc-themecard.selected { border-color: var(--clr-accent, #7fb8ff); box-shadow: 0 0 0 2px rgba(127,184,255,.35); }
+.vc-themecard canvas { display: block; width: 100%; height: auto; }
+.vc-themeinfo { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 4px; padding: 3px 6px; background: linear-gradient(transparent, rgba(0,0,0,.85)); font-size: .68rem; }
+.vc-themename { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-themefav, .vc-edit, .vc-del { cursor: pointer; opacity: .55; font-size: .75rem; }
+.vc-themefav.on { opacity: 1; color: #ffd166; }
+.vc-edit:hover, .vc-del:hover { opacity: 1; }
+.vc-empty { padding: 20px; text-align: center; color: var(--clr-text-muted); }
+.vc-field { display: block; margin-bottom: 12px; }
+.vc-label { display: block; font-size: .78rem; color: var(--clr-text-muted); margin-bottom: 5px; }
+.vc-segmented { display: flex; gap: 6px; flex-wrap: wrap; }
+.vc-segmented button { flex: 1; min-width: 70px; padding: 8px 6px; border: 1px solid var(--clr-border); background: rgba(255,255,255,.05); color: var(--clr-text); border-radius: 10px; cursor: pointer; font: inherit; font-size: .85rem; }
+.vc-segmented button.active { background: rgba(133,193,255,.22); border-color: rgba(133,193,255,.5); }
+.vc-field input[type=text], .vc-field input[type=file] { width: 100%; box-sizing: border-box; }
+.vc-elements { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-bottom: 10px; }
+.vc-el { display: flex; gap: 8px; align-items: center; font-size: .85rem; cursor: pointer; padding: 3px 0; }
+.vc-el input { accent-color: #7fb8ff; }
+.vc-resgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vc-engine-note { font-size: .78rem; color: var(--clr-text-muted); margin: 8px 0 12px; }
+.vc-btn { padding: 9px 16px; border: 1px solid var(--clr-border); background: rgba(255,255,255,.07); color: var(--clr-text); border-radius: 10px; cursor: pointer; font: inherit; }
+.vc-btn.small { padding: 6px 12px; font-size: .8rem; }
+.vc-btn.primary { width: 100%; background: linear-gradient(135deg, #4a8fe0, #2f6bc0); border: none; font-weight: 600; }
+.vc-btn.primary:hover { filter: brightness(1.1); }
+/* custom theme editor */
+.vc-editor { max-width: 460px; width: min(460px, 94vw); }
+.vc-editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.vc-editor-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; color: var(--clr-text-muted); }
+.vc-editor-grid input[type=color] { width: 100%; height: 34px; border: none; border-radius: 8px; background: rgba(255,255,255,.06); cursor: pointer; }
+.vc-editor-grid input[type=range] { width: 100%; }
+.vc-editor-grid canvas { width: 100%; border-radius: 8px; }
+@media (max-width: 760px) {
+    .vc-grid { flex-direction: column; }
+    .vc-preview-col, .vc-controls-col { width: 100%; flex: none; }
+    .vc-modal { max-height: 94vh; }
+}
+
+/* ================= Drag & drop import zone ================= */
+.drop-zone {
+    margin: 10px 14px;
+    padding: 18px 14px;
+    border: 2px dashed rgba(255,255,255,.25);
+    border-radius: 14px;
+    text-align: center;
+    background: rgba(255,255,255,.03);
+    transition: var(--transition-fast, .2s);
+}
+.drop-zone.drag-over {
+    border-color: #7fb8ff;
+    background: rgba(127,184,255,.14);
+    transform: scale(1.01);
+}
+.drop-zone-text { margin: 0 0 10px; font-size: .9rem; color: var(--clr-text-muted); }
+.drop-zone-browse {
+    padding: 8px 18px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #4a8fe0, #2f6bc0);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.drop-zone-browse:hover { filter: brightness(1.12); }
+
+/* ================= Video Creator (full-screen workspace) ================= */
+.vc-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.vc-header h2 { margin: 0; }
+#exportModal { padding: 0; background: rgba(4, 8, 18, .92); }
+.vc-modal {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #0b101c;
+    box-shadow: none;
+    padding: 16px 20px;
+    z-index: 60;
+}
+.vc-modal .vc-grid { flex: 1; min-height: 0; align-items: stretch; gap: 20px; }
+.vc-modal .vc-preview-col { flex: 1 1 auto; justify-content: center; }
+.vc-modal .vc-preview-frame { min-height: 0; flex: 1; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.4); }
+.vc-modal .vc-controls-col { flex: 0 0 min(360px, 34vw); max-height: none; overflow: hidden; background: rgba(255,255,255,.03); border-radius: 14px; padding: 12px; }
+.vc-modal .vc-tabpanel { overflow-y: auto; height: 100%; }
+.vc-modal .modal-buttons { flex: none; padding: 10px 4px 0; }
+@media (max-width: 860px) {
+    .vc-modal .vc-grid { flex-direction: column-reverse; overflow-y: auto; }
+    .vc-modal .vc-controls-col { flex: none; width: 100%; max-height: 46vh; }
+    .vc-modal .vc-preview-col { flex: none; }
+    .vc-modal { overflow-y: auto; }
+}
+/* chapter display mode rows */
+.vc-chapter-mode button { min-width: 84px; }

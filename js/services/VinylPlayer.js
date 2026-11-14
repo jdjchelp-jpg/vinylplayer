@@ -3,6 +3,7 @@ import { translations } from './i18n.js';
 import { HolidayManager } from './HolidayManager.js';
 
 import { ExportEngine } from './ExportEngine.js';
+import { VideoCreator } from './VideoCreator.js';
 import { YouTubeService } from './YouTubeService.js';
 
 
@@ -142,6 +143,10 @@ export class VinylPlayer {
                 console.warn("FFmpegWASM not found. Export features will be disabled.");
                 this.ffmpeg = null;
                 this.exportEngine = null;
+            }
+            if (this.exportEngine) {
+                this.videoCreator = new VideoCreator(this);
+                console.log("VideoCreator initialized");
             }
         } catch (e) {
             console.error("Failed to initialize ExportEngine or FFmpeg:", e);
@@ -401,10 +406,6 @@ export class VinylPlayer {
             if (this.elements.lyricsModal) this.elements.lyricsModal.style.display = 'flex';
         });
         this.elements.navChaptersBtn?.addEventListener('click', () => {
-            if (!this.chapters.length) {
-                this.showNotification('No chapters available for this track', 'info');
-                return;
-            }
             if (this.elements.showChaptersToggle && !this.elements.showChaptersToggle.checked) {
                 this.elements.showChaptersToggle.checked = true;
                 this.updateSettings();
@@ -504,6 +505,39 @@ export class VinylPlayer {
                 this.elements.menuItems.classList.remove('active');
             });
         }
+
+        // Drag & drop import zone
+        const dropZone = document.getElementById('dropZone');
+        if (dropZone) {
+            const browse = document.getElementById('dropZoneBrowse');
+            browse?.addEventListener('click', () => this.elements.fileInput?.click());
+            let dragDepth = 0;
+            dropZone.addEventListener('dragenter', (e) => {
+                if (!e.dataTransfer?.types?.includes('Files')) return;
+                e.preventDefault();
+                dragDepth++;
+                dropZone.classList.add('drag-over');
+            });
+            dropZone.addEventListener('dragover', (e) => { e.preventDefault(); });
+            dropZone.addEventListener('dragleave', () => {
+                dragDepth = Math.max(0, dragDepth - 1);
+                if (dragDepth === 0) dropZone.classList.remove('drag-over');
+            });
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dragDepth = 0;
+                dropZone.classList.remove('drag-over');
+                if (e.dataTransfer?.files?.length) this.handleFileUpload(e.dataTransfer.files);
+            });
+        }
+
+        // Stop the browser from opening files dropped anywhere else
+        window.addEventListener('dragover', (e) => {
+            if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+        });
+        window.addEventListener('drop', (e) => {
+            if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+        });
 
         // Playback Speed
         if (this.elements.speedSelect) {
@@ -745,6 +779,11 @@ export class VinylPlayer {
 
         const rejectedFiles = [];
         const newTracks = [];
+        const existingKeys = new Set(
+            this.playlistManager.queue
+                .filter(t => t.file)
+                .map(t => `${t.file.name}|${t.file.size}`)
+        );
 
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
@@ -754,6 +793,11 @@ export class VinylPlayer {
                 rejectedFiles.push(file.name);
                 continue;
             }
+
+            // Prevent accidental duplicate imports (same name AND size)
+            const key = `${file.name}|${file.size}`;
+            if (existingKeys.has(key)) continue;
+            existingKeys.add(key);
 
             const isVideo = SUPPORTED_VIDEO.has(ext) || file.type.startsWith('video/');
             const displayName = file.name.replace(/\.[^.]+$/, '');
@@ -1045,7 +1089,16 @@ export class VinylPlayer {
         this.chapters = [];
         this.updateChapterPill(null);
         if (track.file) {
-            this.extractChapters(track.file)
+            // Cache extraction per file so replays / re-selecting the same
+            // track don't re-run the whole FFmpeg/MP4Box parse.
+            const key = `${track.file.name}|${track.file.size}|${track.file.lastModified || 0}`;
+            if (!this._chapterExtractionCache) this._chapterExtractionCache = new Map();
+            let promise = this._chapterExtractionCache.get(key);
+            if (!promise) {
+                promise = this.extractChapters(track.file);
+                this._chapterExtractionCache.set(key, promise);
+            }
+            promise
                 .then(chapters => {
                     // Filter out ghost single chapters (e.g. auto-generated WebM "Chapter 1")
                     if (chapters.length <= 1) {
@@ -1717,7 +1770,11 @@ export class VinylPlayer {
     renderChapters() {
         this.elements.chapterList.innerHTML = '';
         if (this.chapters.length === 0) {
-            this.elements.chapterList.innerHTML = '<div class="chapter-item"><span>No chapters found</span></div>';
+            this.elements.chapterList.innerHTML =
+                '<div class="chapter-item chapter-item-empty"><span>No chapters found in this file</span>' +
+                '<span class="chapter-empty-hint">Load an audiobook (M4B/MP4) or MP3 with embedded chapter markers, and the list will appear here automatically.</span></div>';
+            const emptyCount = this.elements.chapterMenu?.querySelector('.chapter-count');
+            if (emptyCount) emptyCount.textContent = '';
             return;
         }
 
@@ -1735,7 +1792,7 @@ export class VinylPlayer {
             div.className = `chapter-item${index === this.currentChapterIndex ? ' active' : ''}`;
             div.setAttribute('role', 'button');
             div.setAttribute('tabindex', '0');
-            div.innerHTML = `<span class="chapter-item-title">${this._escHtml(chapter.title || `Chapter ${index + 1}`)}</span><span class="chapter-time">${this.formatTime(chapter.startSeconds)}</span><button class="chapter-loop-btn${this.loopMode === 'chapter' && this.currentChapterIndex === index ? ' active' : ''}" type="button" aria-label="Loop this chapter">Loop</button>`;
+            div.innerHTML = `<span class="chapter-item-title">${this._escHtml(chapter.title || `Chapter ${index + 1}`)}</span><button class="chapter-loop-btn${this.loopMode === 'chapter' && this.currentChapterIndex === index ? ' active' : ''}" type="button" aria-label="Loop this chapter">Loop</button>`;
             const selectChapter = () => {
                 this.chapters.forEach((_, chapterIndex) => {
                     this.elements.chapterList.children[chapterIndex]?.classList.toggle('active', chapterIndex === index);
@@ -1914,8 +1971,9 @@ export class VinylPlayer {
             const row = index % rows;
             const x = panelWidth + 28 + column * columnWidth;
             const y = 104 + row * rowHeight;
-            const title = `${this.formatTime(chapter.startSeconds)}  ${chapter.title || `Chapter ${index + 1}`}`;
-            ctx.fillStyle = index === active ? (this.exportTheme === 'christmas' ? '#ffd166' : '#73d2ff') : 'rgba(255,255,255,.68)';
+            const title = chapter.title || `Chapter ${index + 1}`;
+            const activeColors = { christmas: '#ffd166', halloween: '#ff5d5d', ocean: '#73d2ff', midnight: '#75e6a8' };
+            ctx.fillStyle = index === active ? (activeColors[this.exportTheme] || '#75e6a8') : 'rgba(255,255,255,.68)';
             ctx.font = `${index === active ? '700' : '400'} ${fontSize}px Arial`;
             ctx.fillText(title, x, y, Math.max(20, columnWidth - 10));
         });

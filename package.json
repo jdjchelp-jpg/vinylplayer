@@ -4,8 +4,8 @@
   "description": "A web-based vinyl record player interface that streams music from YouTube, local files, and direct audio URLs.",
   "private": true,
   "scripts": {
-    "start": "npx http-server . -p 8080 -c-1",
-    "dev": "npx http-server . -p 8080 -c-1 -o",
+    "start": "node server.js",
+    "dev": "node server.js",
     "tauri:dev": "tauri dev",
     "prepare:dist": "node scripts/prepare-dist.mjs",
     "tauri": "npm run prepare:dist && tauri",

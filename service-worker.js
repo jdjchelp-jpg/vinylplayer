@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinyl-player-v30';
+const CACHE_NAME = 'vinyl-player-v32';
 const ASSETS = [
     './',
     './index.html',
@@ -45,6 +45,14 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     // Skip cross-origin requests
     if (!event.request.url.startsWith(self.location.origin)) {
+        return;
+    }
+
+    // Dev convenience: when served from localhost the server already sends
+    // no-cache headers, so bypass the SW entirely and always hit the network.
+    // Phone/LAN and production keep full offline caching.
+    const host = self.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
         return;
     }
 
