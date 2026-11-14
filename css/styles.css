@@ -10,12 +10,36 @@
     --clr-text-muted: rgba(255, 255, 255, 0.5);
     --clr-glass: rgba(255, 255, 255, 0.07);
     --clr-border: rgba(255, 255, 255, 0.12);
+    /* Readable surface tokens: modal panels & inputs always use these so text
+       keeps contrast over ANY backdrop (bright video, white cover art, …). */
+    --clr-surface: rgba(18, 28, 48, 0.92);
+    --clr-surface-solid: #101a2c;
+    --clr-input-bg: rgba(255, 255, 255, 0.09);
+    --clr-workspace: #0b101c;
     --radius-sm: 8px;
     --radius-md: 14px;
     --radius-pill: 999px;
     --shadow-pop: 0 8px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
     --transition-fast: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     --transition-med: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Light interface appearance (Settings → Appearance). Only the interface
+   changes; the exported video theme is entirely separate. */
+body.appearance-light {
+    --clr-bg-deep: #e8eef7;
+    --clr-bg-surface: #ffffff;
+    --clr-accent: #2f6bc0;
+    --clr-accent-glow: rgba(47, 107, 192, 0.3);
+    --clr-text: rgba(16, 24, 38, 0.93);
+    --clr-text-muted: rgba(16, 24, 38, 0.58);
+    --clr-glass: rgba(13, 22, 40, 0.06);
+    --clr-border: rgba(13, 22, 40, 0.18);
+    --clr-surface: rgba(255, 255, 255, 0.96);
+    --clr-surface-solid: #f1f5fb;
+    --clr-input-bg: rgba(13, 22, 40, 0.07);
+    --clr-workspace: #e9eef6;
+    --shadow-pop: 0 8px 32px rgba(30, 50, 90, 0.16), 0 2px 8px rgba(30, 50, 90, 0.1);
 }
 
 body {
@@ -569,7 +593,7 @@ input[type="file"] {
 }
 
 .modal-content {
-    background: rgba(18, 28, 48, 0.92);
+    background: var(--clr-surface);
     backdrop-filter: blur(32px) saturate(180%);
     -webkit-backdrop-filter: blur(32px) saturate(180%);
     padding: 28px;
@@ -609,7 +633,7 @@ input[type="file"] {
     width: 95%;
     padding: 10px 12px;
     margin-bottom: 20px;
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--clr-input-bg);
     border: 1px solid var(--clr-border);
     border-radius: var(--radius-sm);
     color: var(--clr-text);
@@ -619,10 +643,35 @@ input[type="file"] {
     outline: none;
 }
 
+/* Selects were previously unstyled (native white) — style them to match. */
+.modal select {
+    padding: 9px 12px;
+    background: var(--clr-input-bg);
+    border: 1px solid var(--clr-border);
+    border-radius: var(--radius-sm);
+    color: var(--clr-text);
+    font-family: inherit;
+    font-size: 0.95rem;
+    transition: var(--transition-fast);
+    outline: none;
+    cursor: pointer;
+}
+
+.modal select:focus {
+    border-color: var(--clr-accent);
+    box-shadow: 0 0 0 3px var(--clr-accent-glow);
+}
+
+.modal select option,
+.modal select optgroup {
+    background: var(--clr-surface-solid);
+    color: var(--clr-text);
+}
+
 .modal input:focus,
 .modal textarea:focus {
     border-color: var(--clr-accent);
-    background: rgba(255, 255, 255, 0.09);
+    background: var(--clr-input-bg);
     box-shadow: 0 0 0 3px var(--clr-accent-glow);
 }
 
@@ -1281,7 +1330,7 @@ body .desc-container {
 
 /* Language Select */
 #languageSelect {
-    background: rgba(255, 255, 255, 0.07);
+    background: var(--clr-input-bg);
     color: var(--clr-text);
     border: 1px solid var(--clr-border);
     border-radius: var(--radius-sm);
@@ -1510,7 +1559,8 @@ body .desc-container {
 
 /* Menu Dropdown */
 .glass-mode .menu-items {
-    background: rgba(255, 255, 255, 0.06);
+    /* Dark glass keeps white menu text readable over a bright video. */
+    background: rgba(11, 19, 34, 0.72);
     backdrop-filter: blur(28px) saturate(150%);
     -webkit-backdrop-filter: blur(28px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.15);
@@ -1567,7 +1617,9 @@ body .desc-container {
 
 /* Modal Content */
 .glass-mode .modal-content {
-    background: rgba(255, 255, 255, 0.06);
+    /* Dark glass, but opaque enough that white text stays readable over a
+       bright video or white cover art behind the modal. */
+    background: rgba(11, 19, 34, 0.78);
     backdrop-filter: blur(32px) saturate(160%);
     -webkit-backdrop-filter: blur(32px) saturate(160%);
     border: 1px solid rgba(255, 255, 255, 0.15);
@@ -1577,6 +1629,11 @@ body .desc-container {
         inset 0 -1px 0 rgba(255, 255, 255, 0.04);
     border-radius: 16px;
     filter: url(#glassDisplacement);
+}
+
+body.appearance-light.glass-mode .modal-content {
+    background: rgba(255, 255, 255, 0.82);
+    color: var(--clr-text);
 }
 
 .glass-mode .modal-btn {
@@ -1596,15 +1653,23 @@ body .desc-container {
 .glass-mode .modal input,
 .glass-mode .modal textarea,
 .glass-mode .modal select {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(11, 19, 34, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: var(--clr-text);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
 }
 
+body.appearance-light.glass-mode .modal input,
+body.appearance-light.glass-mode .modal textarea,
+body.appearance-light.glass-mode .modal select {
+    background: rgba(255, 255, 255, 0.7);
+    border-color: rgba(13, 22, 40, 0.2);
+}
+
 /* Description Panel */
 .glass-mode .desc-items {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(11, 19, 34, 0.72);
     backdrop-filter: blur(28px) saturate(150%);
     -webkit-backdrop-filter: blur(28px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.15);
@@ -1617,7 +1682,7 @@ body .desc-container {
 
 /* Chapter Menu */
 .glass-mode .chapter-menu {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(11, 19, 34, 0.72);
     backdrop-filter: blur(28px) saturate(150%);
     -webkit-backdrop-filter: blur(28px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.15);
@@ -2762,3 +2827,74 @@ body .desc-container {
 }
 /* chapter display mode rows */
 .vc-chapter-mode button { min-width: 84px; }
+
+/* ================= Video Creator: header actions + collapsible panel ================= */
+.vc-header-actions { display: flex; gap: 8px; }
+.vc-preview-col { position: relative; }
+.vc-panel-show { position: absolute; top: 10px; right: 10px; z-index: 5; }
+.vc-modal.panel-hidden .vc-controls-col { display: none; }
+
+/* ================= Appearance: workspace adapts to light appearance ================= */
+#exportModal { background: var(--clr-workspace); }
+.vc-modal { background: var(--clr-workspace); }
+
+/* ================= Settings: sections + shared video-theme library ================= */
+.settings-section-title {
+    margin: 18px 0 8px;
+    font-size: .95rem;
+    font-weight: 600;
+    color: var(--clr-text);
+    border-bottom: 1px solid var(--clr-border);
+    padding-bottom: 6px;
+}
+.settings-hint { font-size: .78rem; color: var(--clr-text-muted); margin: 0 0 10px; }
+.settings-themewrap { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.settings-themewrap .vc-themegrid {
+    max-height: 300px;
+    overflow-y: auto;
+    padding: 2px;
+}
+.vc-search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border: 1px solid var(--clr-border);
+    border-radius: 10px;
+    background: var(--clr-input-bg);
+    color: var(--clr-text);
+    font: inherit;
+    outline: none;
+}
+.vc-search:focus { border-color: var(--clr-accent); box-shadow: 0 0 0 3px var(--clr-accent-glow); }
+
+/* ================= Optional background blur (Settings) ================= */
+/* "Background blur: off" removes glass backdrop blurs and firms up surfaces so
+   everything stays readable — and low-power devices save compositing work. */
+body.no-blur .modal,
+body.no-blur .modal-content,
+body.no-blur .controls-container,
+body.no-blur .menu-items,
+body.no-blur .chapter-menu,
+body.no-blur .desc-items,
+body.no-blur .notification-content,
+body.no-blur .glass-mode .modal-content,
+body.no-blur .glass-mode .menu-items,
+body.no-blur .glass-mode .chapter-menu,
+body.no-blur .glass-mode .desc-items {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+body.no-blur .modal-content,
+body.no-blur .glass-mode .modal-content { background: var(--clr-surface-solid); }
+body.no-blur .glass-mode .menu-items,
+body.no-blur .glass-mode .chapter-menu,
+body.no-blur .glass-mode .desc-items { background: var(--clr-surface-solid); }
+body.no-blur .modal { background: rgba(0, 0, 0, 0.55); }
+
+/* ================= Light appearance detail fixes ================= */
+body.appearance-light .drop-zone { border-color: rgba(13,22,40,.3); background: rgba(13,22,40,.04); }
+body.appearance-light .vc-preview-frame { background: rgba(0,0,0,.18); }
+body.appearance-light .vc-themecard { background: rgba(13,22,40,.05); }
+body.appearance-light .vc-themefav,
+body.appearance-light .vc-edit,
+body.appearance-light .vc-del { color: rgba(13,22,40,.75); }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinyl-player-v32';
+const CACHE_NAME = 'vinyl-player-v33';
 const ASSETS = [
     './',
     './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
     './js/main.js',
     './js/services/VinylPlayer.js',
     './js/services/ExportEngine.js',
+    './js/services/ThemeLibraryUI.js',
     './js/services/PlaylistManager.js',
     './js/services/i18n.js',
     './js/services/HolidayManager.js',

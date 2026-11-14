@@ -6,11 +6,12 @@
 
 import { VideoComposer } from './VideoComposer.js';
 import {
-    THEMES, THEME_MAP, CATEGORIES, DEFAULT_ELEMENTS,
+    THEMES, THEME_MAP, DEFAULT_ELEMENTS,
     loadCustomThemes, saveCustomThemes, deleteCustomTheme,
-    loadFavorites, saveFavorites, newCustomTheme,
+    newCustomTheme,
 } from './themes.js';
 import { fmtTime } from './VideoComposer.js';
+import { ThemeLibraryUI } from './ThemeLibraryUI.js';
 
 const ELEMENT_LABELS = [
     ['collectionTitle', 'Collection title'],
@@ -58,14 +59,85 @@ export class VideoCreator {
         this.aspect = ASPECTS[0];
         this.resolutionIndex = 2; // 1080p
         this.fps = 30;
-        this.favorites = loadFavorites();
         this.customThemes = loadCustomThemes();
         this.selectedCustomId = null;
         this.search = '';
         this.category = 'all';
         this._previewRAF = null;
         this._cardAnimations = new Map();
+        this._restoreConfig();
         this._buildDOM();
+    }
+
+    /* ---------------- persistence ---------------- */
+
+    /** Remember the creator configuration across sessions. */
+    _persistConfig() {
+        try {
+            localStorage.setItem('vinylPlayerCreatorConfig', JSON.stringify({
+                themeId: this.config.theme && this.config.theme.id,
+                layout: this.config.layout,
+                vinylSide: this.config.vinylSide,
+                elements: this.config.elements,
+                collectionTitle: this.config.collectionTitle,
+                chapterDisplay: this.config.chapterDisplay,
+                aspectId: this.aspect && this.aspect.id,
+                resolutionIndex: this.resolutionIndex,
+                fps: this.fps,
+            }));
+        } catch { /* storage unavailable */ }
+    }
+
+    _restoreConfig() {
+        try {
+            const saved = JSON.parse(localStorage.getItem('vinylPlayerCreatorConfig') || 'null');
+            if (!saved) return;
+            const themes = [...THEMES, ...loadCustomThemes()];
+            const theme = saved.themeId ? themes.find(t => t.id === saved.themeId) : null;
+            if (theme) this.config.theme = theme;
+            if (saved.layout) this.config.layout = saved.layout;
+            if (saved.vinylSide) this.config.vinylSide = saved.vinylSide;
+            if (saved.elements) this.config.elements = { ...DEFAULT_ELEMENTS, ...saved.elements };
+            if (typeof saved.collectionTitle === 'string') this.config.collectionTitle = saved.collectionTitle;
+            if (saved.chapterDisplay) {
+                this.config.chapterDisplay = {
+                    featured: saved.chapterDisplay.featured || 'both',
+                    list: saved.chapterDisplay.list || 'both',
+                };
+            }
+            const aspect = ASPECTS.find(a => a.id === saved.aspectId);
+            if (aspect) this.aspect = aspect;
+            if (Number.isInteger(saved.resolutionIndex)) {
+                this.resolutionIndex = Math.max(0, Math.min(this._resolutions().length - 1, saved.resolutionIndex));
+            }
+            if ([15, 24, 30].includes(saved.fps)) this.fps = saved.fps;
+        } catch { /* corrupt config — keep defaults */ }
+    }
+
+    /** Reflect the (possibly restored) configuration in the controls. */
+    _syncControls() {
+        const $ = (id) => document.getElementById(id);
+        this._refreshSeg('vcLayoutSeg', 'layout');
+        this._refreshSeg('vcVinylSideSeg', 'side');
+        $('vcVinylSideField').style.display = this.config.layout === 'side' ? '' : 'none';
+        $('vcAspectSeg').querySelectorAll('button').forEach(b =>
+            b.classList.toggle('active', b.dataset.aspect === this.aspect.id));
+        $('vcCollectionTitle').value = this.config.collectionTitle || '';
+        // chapter display modes
+        for (const [segId, area] of [['vcFeaturedModeSeg', 'featured'], ['vcListModeSeg', 'list']]) {
+            const mode = this.config.chapterDisplay[area];
+            $(segId).querySelectorAll('button').forEach(b =>
+                b.classList.toggle('active', b.dataset.mode === mode));
+        }
+        // element checkboxes
+        $('vcElements').querySelectorAll('input[data-el]').forEach(cb => {
+            cb.checked = !!this.config.elements[cb.dataset.el];
+            cb.closest('.vc-el').classList.toggle('on', cb.checked);
+        });
+        // fps
+        $('vcFpsRow').querySelectorAll('button[data-fps]').forEach(b =>
+            b.classList.toggle('selected', Number(b.dataset.fps) === this.fps));
+        this._renderResGrid();
     }
 
     /* ---------------- DOM ---------------- */
@@ -77,9 +149,14 @@ export class VideoCreator {
         <div class="modal-content vc-modal">
             <div class="vc-header">
                 <h2>&#127916; Video Creator</h2>
+                <div class="vc-header-actions">
+                    <button class="vc-btn small" id="vcPanelToggle" type="button" title="Hide the editing panel to focus on the video">&#9664; Hide panel</button>
+                    <button class="vc-btn small" id="vcFullscreenBtn" type="button" title="Toggle browser full screen">&#9974; Full screen</button>
+                </div>
             </div>
             <div class="vc-grid">
                 <div class="vc-preview-col">
+                    <button class="vc-btn small vc-panel-show" id="vcPanelShowBtn" type="button" title="Show the editing panel" style="display:none">&#9881; Edit</button>
                     <div class="vc-preview-frame"><canvas id="vcPreview"></canvas></div>
                     <div class="vc-preview-meta" id="vcPreviewMeta"></div>
                 </div>
@@ -214,8 +291,37 @@ export class VideoCreator {
         this._wireElements();
         this._wireExportTab();
         this._wireThemeEditor();
+        this._wireWorkspace();
         // The creator is a full-screen workspace; keep the preview fitted on resize.
         window.addEventListener('resize', () => this._sizePreview());
+    }
+
+    /* ---------------- workspace: fullscreen + collapsible panel ---------------- */
+
+    _wireWorkspace() {
+        const $ = (id) => document.getElementById(id);
+        $('vcPanelToggle').addEventListener('click', () => this._setPanelHidden(true));
+        $('vcPanelShowBtn').addEventListener('click', () => this._setPanelHidden(false));
+        $('vcFullscreenBtn').addEventListener('click', async () => {
+            try {
+                if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+                else await document.exitFullscreen();
+            } catch { /* not permitted in this context */ }
+            setTimeout(() => this._sizePreview(), 150);
+        });
+        document.addEventListener('fullscreenchange', () => {
+            $('vcFullscreenBtn').innerHTML = document.fullscreenElement
+                ? '&#9974; Exit full screen'
+                : '&#9974; Full screen';
+            setTimeout(() => this._sizePreview(), 150);
+        });
+    }
+
+    _setPanelHidden(hidden) {
+        document.querySelector('#exportModal .vc-modal').classList.toggle('panel-hidden', hidden);
+        document.getElementById('vcPanelToggle').style.display = hidden ? 'none' : '';
+        document.getElementById('vcPanelShowBtn').style.display = hidden ? '' : 'none';
+        this._sizePreview();
     }
 
     _wireTabs() {
@@ -230,138 +336,28 @@ export class VideoCreator {
     }
 
     _wireThemeBrowser() {
-        const search = document.getElementById('vcThemeSearch');
-        search.addEventListener('input', () => { this.search = search.value.toLowerCase(); this._renderThemeGrid(); });
-        const cats = document.getElementById('vcCategories');
-        cats.innerHTML = CATEGORIES.filter(c => c.id !== 'custom' && c.id !== 'favorites')
-            .map(c => `<button class="vc-cat ${c.id === 'all' ? 'active' : ''}" data-cat="${c.id}" type="button">${c.label}</button>`).join('')
-            + `<button class="vc-cat" data-cat="favorites" type="button">★ Favourites</button>`
-            + `<button class="vc-cat" data-cat="custom" type="button">My Themes</button>`;
-        cats.addEventListener('click', (e) => {
-            const btn = e.target.closest('.vc-cat');
-            if (!btn) return;
-            this.category = btn.dataset.cat;
-            cats.querySelectorAll('.vc-cat').forEach(b => b.classList.toggle('active', b === btn));
-            this._renderThemeGrid();
-        });
-        const grid = document.getElementById('vcThemeGrid');
-        grid.addEventListener('click', (e) => {
-            const fav = e.target.closest('.vc-themefav');
-            if (fav) {
-                const id = fav.dataset.id;
-                this.favorites.has(id) ? this.favorites.delete(id) : this.favorites.add(id);
-                saveFavorites(this.favorites);
-                this._renderThemeGrid();
-                return;
-            }
-            const edit = e.target.closest('.vc-edit');
-            if (edit) { this._openEditor(edit.dataset.id); return; }
-            const del = e.target.closest('.vc-del');
-            if (del) {
-                if (confirm(`Delete theme "${del.dataset.name}"?`)) {
-                    this.customThemes = deleteCustomTheme(del.dataset.id);
-                    if (this.config.theme && this.config.theme.id === del.dataset.id) {
-                        this.config.theme = THEME_MAP.get('midnight');
-                    }
-                    this._renderThemeGrid();
+        // ONE shared theme library (also used by Settings) renders the grid,
+        // favourites, search and categories.
+        this._library = new ThemeLibraryUI({
+            onEdit: (id) => this._openEditor(id),
+            onSelect: (id) => this._selectTheme(id),
+            onChange: () => {
+                this.customThemes = loadCustomThemes();
+                if (this.config.theme && this.config.theme.custom && !this.customThemes.some(t => t.id === this.config.theme.id)) {
+                    this.config.theme = THEME_MAP.get('midnight');
                 }
-                return;
-            }
-            const card = e.target.closest('.vc-themecard');
-            if (card) this._selectTheme(card.dataset.id);
+                this._persistConfig();
+            },
         });
-        grid.addEventListener('mouseenter', (e) => {
-            const card = e.target.closest('.vc-themecard');
-            if (card) this._animateCard(card, true);
-        }, true);
-        grid.addEventListener('mouseleave', (e) => {
-            const card = e.target.closest('.vc-themecard');
-            if (card) this._animateCard(card, false);
-        }, true);
         document.getElementById('vcCustomNewBtn').addEventListener('click', () => this._openEditor());
-        this._renderCategories();
-    }
-
-    _renderCategories() { /* categories rendered in _wireThemeBrowser */ }
-
-    _themeList() {
-        let list = [...THEMES, ...this.customThemes];
-        if (this.category === 'favorites') list = list.filter(t => this.favorites.has(t.id));
-        else if (this.category === 'custom') list = list.filter(t => t.custom);
-        else if (this.category !== 'all') list = list.filter(t => t.category === this.category);
-        if (this.search) {
-            const s = this.search;
-            list = list.filter(t => (t.name + ' ' + (t.tags || '') + ' ' + t.category).toLowerCase().includes(s));
-        }
-        return list;
     }
 
     _renderThemeGrid() {
-        const grid = document.getElementById('vcThemeGrid');
-        grid.innerHTML = '';
-        const list = this._themeList();
-        if (!list.length) {
-            grid.innerHTML = '<div class="vc-empty">No themes match.</div>';
-            return;
-        }
-        const W = 168, H = Math.round(W * (this.aspect.ratio > 1 ? 9 / 16 : this.aspect.ratio));
-        for (const theme of list) {
-            const selected = this.config.theme && this.config.theme.id === theme.id;
-            const card = document.createElement('div');
-            card.className = 'vc-themecard' + (selected ? ' selected' : '');
-            card.dataset.id = theme.id;
-            card.innerHTML = `
-                <canvas width="${W}" height="${H}"></canvas>
-                <div class="vc-themeinfo">
-                    <span class="vc-themename">${theme.emoji} ${this._esc(theme.name)}</span>
-                    <span class="vc-themefav ${this.favorites.has(theme.id) ? 'on' : ''}" data-id="${theme.id}" title="Favourite">★</span>
-                    ${theme.custom ? `<span class="vc-edit" data-id="${theme.id}" title="Edit">✎</span><span class="vc-del" data-id="${theme.id}" data-name="${this._esc(theme.name)}" title="Delete">✕</span>` : ''}
-                </div>`;
-            grid.appendChild(card);
-            this._paintCard(card.querySelector('canvas'), theme);
-        }
-    }
-
-    _paintCard(canvas, theme) {
-        const ctx = canvas.getContext('2d', { alpha: false });
-        const state = this._demoState();
-        // Thumbnails never show the tonearm; tonearm stays configurable in the
-        // actual composition.
-        const cfg = { theme, layout: this.config.layout, vinylSide: this.config.vinylSide, elements: { ...this.config.elements, attribution: false, tonearm: false }, collectionTitle: this.config.collectionTitle, chapterDisplay: this.config.chapterDisplay };
-        const composer = this._cardComposer || (this._cardComposer = new VideoComposer());
-        composer.ensureAssets().then(() => {
-            composer.setBackground(this._bgImage);
-            composer.setTheme(theme, canvas.width, canvas.height);
-            composer.render(ctx, canvas.width, canvas.height, state, cfg, 2.5);
+        this._library.render(document.getElementById('vcThemeGrid'), {
+            selectedId: this.config.theme && this.config.theme.id,
+            searchInput: document.getElementById('vcThemeSearch'),
+            catsContainer: document.getElementById('vcCategories'),
         });
-    }
-
-    _animateCard(card, on) {
-        const id = card.dataset.id;
-        if (on) {
-            if (this._cardAnimations.has(id)) return;
-            const canvas = card.querySelector('canvas');
-            const theme = this._themeList().find(t => t.id === id);
-            if (!theme) return;
-            const composer = this._hoverComposer || (this._hoverComposer = new VideoComposer());
-            let raf;
-            const loop = (now) => {
-                if (!card.isConnected) { cancelAnimationFrame(raf); this._cardAnimations.delete(id); return; }
-                composer.ensureAssets().then(() => {
-                    composer.setBackground(this._bgImage);
-                    composer.setTheme(theme, canvas.width, canvas.height);
-                    composer.render(canvas.getContext('2d', { alpha: false }), canvas.width, canvas.height, this._demoState(), { theme, layout: this.config.layout, vinylSide: this.config.vinylSide, elements: { ...this.config.elements, tonearm: false }, collectionTitle: '', chapterDisplay: this.config.chapterDisplay }, now / 1000);
-                });
-                raf = requestAnimationFrame(loop);
-            };
-            raf = requestAnimationFrame(loop);
-            this._cardAnimations.set(id, raf);
-        } else {
-            const raf = this._cardAnimations.get(id);
-            if (raf) { cancelAnimationFrame(raf); this._cardAnimations.delete(id); }
-            const theme = this._themeList().find(t => t.id === id);
-            if (theme) this._paintCard(card.querySelector('canvas'), theme);
-        }
     }
 
     _wireLayoutControls() {
@@ -371,14 +367,14 @@ export class VideoCreator {
             this.config.layout = btn.dataset.layout;
             this._refreshSeg('vcLayoutSeg', 'layout');
             document.getElementById('vcVinylSideField').style.display = this.config.layout === 'side' ? '' : 'none';
-            this._renderThemeGrid();
+            this._persistConfig();
         });
         document.getElementById('vcVinylSideSeg').addEventListener('click', (e) => {
             const btn = e.target.closest('button[data-side]');
             if (!btn) return;
             this.config.vinylSide = btn.dataset.side;
             this._refreshSeg('vcVinylSideSeg', 'side');
-            this._renderThemeGrid();
+            this._persistConfig();
         });
         const aspectSeg = document.getElementById('vcAspectSeg');
         aspectSeg.innerHTML = ASPECTS.map((a, i) => `<button data-aspect="${a.id}" class="${i === 0 ? 'active' : ''}" type="button">${a.label}</button>`).join('');
@@ -388,17 +384,23 @@ export class VideoCreator {
             this.aspect = ASPECTS.find(a => a.id === btn.dataset.aspect);
             aspectSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
             this._renderResGrid();
-            this._renderThemeGrid();
             this._sizePreview();
+            this._persistConfig();
         });
         document.getElementById('vcCollectionTitle').addEventListener('input', (e) => {
             this.config.collectionTitle = e.target.value;
+            this._persistConfig();
         });
     }
 
     _refreshSeg(segId, attr) {
         document.getElementById(segId).querySelectorAll('button').forEach(b =>
             b.classList.toggle('active', b.dataset[attr] === this.config[attr]));
+    }
+
+    /** Custom theme store changed (save/delete) — notify Settings and creator. */
+    _notifyLibraryChange() {
+        this._onLibraryChanged && this._onLibraryChanged();
     }
 
     _wireElements() {
@@ -413,9 +415,10 @@ export class VideoCreator {
             if (!cb) return;
             this.config.elements[cb.dataset.el] = cb.checked;
             cb.closest('.vc-el').classList.toggle('on', cb.checked);
+            this._persistConfig();
         });
-        document.getElementById('vcAllOnBtn').addEventListener('click', () => this._setAllElements(true));
-        document.getElementById('vcAllOffBtn').addEventListener('click', () => this._setAllElements(false));
+        document.getElementById('vcAllOnBtn').addEventListener('click', () => { this._setAllElements(true); this._persistConfig(); });
+        document.getElementById('vcAllOffBtn').addEventListener('click', () => { this._setAllElements(false); this._persistConfig(); });
 
         // Chapter info display modes (featured panel + list, independent)
         const wireMode = (segId, area) => {
@@ -425,6 +428,7 @@ export class VideoCreator {
                 this.config.chapterDisplay[area] = btn.dataset.mode;
                 document.getElementById(segId).querySelectorAll('button').forEach(b =>
                     b.classList.toggle('active', b === btn));
+                this._persistConfig();
             });
         };
         wireMode('vcFeaturedModeSeg', 'featured');
@@ -456,6 +460,7 @@ export class VideoCreator {
             if (!btn) return;
             this.fps = parseInt(btn.dataset.fps, 10) || 30;
             document.querySelectorAll('#vcFpsRow .export-fps-btn').forEach(b => b.classList.toggle('selected', b === btn));
+            this._persistConfig();
         });
         document.getElementById('exportBackgroundInput').addEventListener('change', (e) => {
             const file = e.target.files[0];
@@ -497,11 +502,13 @@ export class VideoCreator {
             if (!btn) return;
             this.resolutionIndex = parseInt(btn.dataset.index, 10);
             this._renderResGrid();
+            this._persistConfig();
         };
     }
 
     async _startExport() {
         const res = this._resolutions()[this.resolutionIndex];
+        this._persistConfig();
         this.close();
         await this.player.exportEngine.startExport({
             width: res.width,
@@ -518,6 +525,8 @@ export class VideoCreator {
     async open() {
         await this.composer.ensureAssets();
         document.getElementById('exportModal').style.display = 'flex';
+        this._syncControls();
+        this._persistConfig();
         this._sizePreview();
         this._renderThemeGrid();
         this._startPreviewLoop();
@@ -611,6 +620,7 @@ export class VideoCreator {
         this.config.theme = theme;
         document.getElementById('vcThemeGrid').querySelectorAll('.vc-themecard').forEach(c =>
             c.classList.toggle('selected', c.dataset.id === id));
+        this._persistConfig();
     }
 
     /* ---------------- custom theme editor ---------------- */
@@ -645,8 +655,8 @@ export class VideoCreator {
         const composer = this._editorComposer || (this._editorComposer = new VideoComposer());
         composer.ensureAssets().then(() => {
             const t = performance.now() / 1000;
-            composer.setTheme(this._editorTheme, canvas.width, canvas.height);
-            composer.render(canvas.getContext('2d', { alpha: false }), canvas.width, canvas.height, this._demoState(), { theme: this._editorTheme, layout: this.config.layout, vinylSide: this.config.vinylSide, elements: this.config.elements, collectionTitle: '' }, t);
+            composer.setTheme(this._editorTheme, canvas.width, canvas.height, { thumbnail: true });
+            composer.render(canvas.getContext('2d', { alpha: false }), canvas.width, canvas.height, this._demoState(), { theme: this._editorTheme, thumbnail: true, elements: { attribution: false } }, t);
         });
         this._editorRAF = requestAnimationFrame(() => this._editorLoop());
     }
@@ -677,7 +687,9 @@ export class VideoCreator {
             this.customThemes = list;
             saveCustomThemes(list);
             this.config.theme = this._editorTheme;
+            this._persistConfig();
             this._renderThemeGrid();
+            this._notifyLibraryChange();
             $('vcThemeEditor').style.display = 'none';
             if (this._editorRAF) cancelAnimationFrame(this._editorRAF);
         });
@@ -689,7 +701,12 @@ export class VideoCreator {
         $('vcTDeleteBtn').addEventListener('click', () => {
             if (!this._editingId) return;
             this.customThemes = deleteCustomTheme(this._editingId);
+            if (this.config.theme && this.config.theme.id === this._editingId) {
+                this.config.theme = THEME_MAP.get('midnight');
+                this._persistConfig();
+            }
             this._renderThemeGrid();
+            this._notifyLibraryChange();
             $('vcThemeEditor').style.display = 'none';
         });
         $('vcTResetBtn').addEventListener('click', () => {

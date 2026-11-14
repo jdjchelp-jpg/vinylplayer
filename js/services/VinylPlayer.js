@@ -4,6 +4,7 @@ import { HolidayManager } from './HolidayManager.js';
 
 import { ExportEngine } from './ExportEngine.js';
 import { VideoCreator } from './VideoCreator.js';
+import { ThemeLibraryUI } from './ThemeLibraryUI.js';
 import { YouTubeService } from './YouTubeService.js';
 
 
@@ -156,7 +157,89 @@ export class VinylPlayer {
         this.currentFile = null; // track the active local File for FFmpeg operations
         this.ffmpegLoaded = false;
         this._dragSrcIndex = null;
+        window.vinylPlayer = this; // app handle (used by tests & deep links)
         this.init();
+    }
+
+    /* ------------- Appearance + shared theme library (Settings) ------------- */
+
+    /** Interface appearance (dark/light/auto) and optional background blur. */
+    setupAppearanceSettings() {
+        const select = document.getElementById('appearanceSelect');
+        const blur = document.getElementById('backgroundBlurToggle');
+        const apply = () => {
+            const mode = localStorage.getItem('vinylPlayerAppearance') || 'dark';
+            const light = mode === 'light' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: light)').matches);
+            document.body.classList.toggle('appearance-light', light);
+            const blurOn = localStorage.getItem('vinylPlayerBackgroundBlur') !== 'off';
+            document.body.classList.toggle('no-blur', !blurOn);
+        };
+        if (select) {
+            select.value = localStorage.getItem('vinylPlayerAppearance') || 'dark';
+            select.addEventListener('change', () => {
+                localStorage.setItem('vinylPlayerAppearance', select.value);
+                apply();
+            });
+        }
+        if (blur) {
+            blur.checked = localStorage.getItem('vinylPlayerBackgroundBlur') !== 'off';
+            blur.addEventListener('change', () => {
+                localStorage.setItem('vinylPlayerBackgroundBlur', blur.checked ? 'on' : 'off');
+                apply();
+            });
+        }
+        window.matchMedia('(prefers-color-scheme: light)')?.addEventListener?.('change', apply);
+        apply();
+    }
+
+    /**
+     * The shared video-theme library inside Settings: same store, same cards,
+     * same thumbnails as the Video Creator. Selecting here sets the video theme
+     * used by the creator/exports; it never changes the app's appearance.
+     */
+    setupSettingsThemeLibrary() {
+        const grid = document.getElementById('settingsThemeGrid');
+        if (!grid) return;
+        const savedSelectedId = () => {
+            try {
+                const saved = JSON.parse(localStorage.getItem('vinylPlayerCreatorConfig') || 'null');
+                return (saved && saved.themeId) || null;
+            } catch { return null; }
+        };
+        this._settingsLibrary = new ThemeLibraryUI({
+            onEdit: (id) => {
+                // The custom theme editor lives in the Video Creator overlay.
+                if (this.videoCreator) this.videoCreator._openEditor(id);
+            },
+            onSelect: (id) => {
+                if (this.videoCreator) {
+                    this.videoCreator._selectTheme(id);
+                } else {
+                    try {
+                        const saved = JSON.parse(localStorage.getItem('vinylPlayerCreatorConfig') || '{}');
+                        saved.themeId = id;
+                        localStorage.setItem('vinylPlayerCreatorConfig', JSON.stringify(saved));
+                    } catch { /* ignore */ }
+                }
+                this._refreshSettingsThemeGrid();
+            },
+        });
+        document.getElementById('settingsNewThemeBtn')?.addEventListener('click', () => {
+            if (this.videoCreator) this.videoCreator._openEditor();
+        });
+        // Editor saves/deletes inside the Video Creator refresh the Settings grid.
+        if (this.videoCreator) this.videoCreator._onLibraryChanged = () => this._refreshSettingsThemeGrid();
+        this._refreshSettingsThemeGrid = () => {
+            const selectedId = this.videoCreator && this.videoCreator.config.theme
+                ? this.videoCreator.config.theme.id
+                : savedSelectedId();
+            this._settingsLibrary.render(grid, {
+                selectedId,
+                searchInput: document.getElementById('settingsThemeSearch'),
+                catsContainer: document.getElementById('settingsThemeCats'),
+            });
+        };
+        this._refreshSettingsThemeGrid();
     }
 
     init() {
@@ -168,6 +251,8 @@ export class VinylPlayer {
         this.updateLanguage(this.currentLang);
         this.checkHoliday();
         this.updateSettings();
+        this.setupAppearanceSettings();
+        this.setupSettingsThemeLibrary();
 
         // Ensure vinyl is initially stationary and tonearm is off
         this.stopRotation();
@@ -395,6 +480,7 @@ export class VinylPlayer {
                 if (this.elements.settingsModal) {
                     this.elements.settingsModal.style.display = 'flex';
                     this.elements.settingsModal.setAttribute('aria-hidden', 'false');
+                    this._refreshSettingsThemeGrid?.();
                 }
                 this.elements.menuItems.classList.remove('active'); // Close menu
             });

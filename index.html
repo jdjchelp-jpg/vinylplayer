@@ -49,7 +49,7 @@
     <meta name="twitter:label2" content="Time to read">
     <meta name="twitter:data2" content="5 minutes">
     <!-- /Search Engine Optimisation-->
-    <link rel="stylesheet" href="css/styles.css?v=20261115">
+    <link rel="stylesheet" href="css/styles.css?v=20261115b">
     <script src="js/jsmediatags.js"></script>
 </head>
 
@@ -369,6 +369,33 @@
                 <label class="switch"><input type="checkbox" id="oldYouTubeModeToggle"><span class="slider round"></span></label>
             </div>
             <button class="settings-action" id="supportedFormatsBtn" type="button">Supported formats</button>
+
+            <h3 class="settings-section-title">Appearance</h3>
+            <div class="setting-item">
+                <span>Interface appearance</span>
+                <select id="appearanceSelect" aria-label="Interface appearance">
+                    <option value="dark" selected>Dark</option>
+                    <option value="light">Light</option>
+                    <option value="auto">Match system</option>
+                </select>
+            </div>
+            <div class="setting-item">
+                <span>Background blur</span>
+                <label class="switch">
+                    <input type="checkbox" id="backgroundBlurToggle" checked>
+                    <span class="slider round"></span>
+                </label>
+            </div>
+
+            <h3 class="settings-section-title">Video themes</h3>
+            <p class="settings-hint">The highlighted theme is used for videos created in the Video Creator. Favourites and custom themes are shared with it.</p>
+            <div class="settings-themewrap">
+                <div class="vc-cats" id="settingsThemeCats"></div>
+                <input type="text" id="settingsThemeSearch" class="vc-search" placeholder="Search themes…" aria-label="Search themes">
+                <div class="vc-themegrid" id="settingsThemeGrid"></div>
+                <button class="settings-action" id="settingsNewThemeBtn" type="button">+ Create theme</button>
+            </div>
+
             <div class="setting-item">
                 <span>Interface size</span>
                 <select id="uiScaleSelect" aria-label="Interface size">

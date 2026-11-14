@@ -41,9 +41,9 @@ export class VideoComposer {
         this.background = img || null;
     }
 
-    setTheme(theme, width, height) {
+    setTheme(theme, width, height, opts = {}) {
         if (!theme) return;
-        const key = theme.id + '|' + width + 'x' + height;
+        const key = theme.id + '|' + width + 'x' + height + (opts.thumbnail ? '|t' : '');
         if (key === this._lastThemeId) return;
         this._lastThemeId = key;
         this._lastW = width; this._lastH = height;
@@ -51,8 +51,13 @@ export class VideoComposer {
         const spec = theme && theme.particle && theme.particle.count
             ? Object.assign({}, theme.particle)
             : null;
-        // Scale particle count & size a bit with resolution so 4K looks similar
-        if (spec) {
+        if (spec && opts.thumbnail) {
+            // Thumbnails use a light sprinkle of particles, never the full density.
+            spec.count = Math.min(16, Math.round((spec.count || 60) * 0.3));
+            spec.size = Math.max(1.5, (spec.size || 6) * 0.55);
+            spec.speed = (spec.speed || 1) * 0.6;
+        } else if (spec) {
+            // Scale particle count & size a bit with resolution so 4K looks similar
             const scale = Math.max(1, Math.min(2.2, (width * height) / (1920 * 1080)));
             spec.count = Math.round((spec.count || 60) * Math.sqrt(scale));
             spec.size = (spec.size || 6) * scale;
@@ -93,6 +98,10 @@ export class VideoComposer {
         if (el.animations) this.engine.draw(ctx, time);
 
         // ---------- Layout ----------
+        if (config.thumbnail) {
+            this._renderThumbnail(ctx, width, height, state, config, el, colors, time);
+            return;
+        }
         const layout = config.layout || 'side';
         if (layout === 'side') this._renderSide(ctx, width, height, state, config, el, colors, time);
         else if (layout === 'centered') this._renderCentered(ctx, width, height, state, config, el, colors, time);
@@ -107,6 +116,43 @@ export class VideoComposer {
             ctx.textBaseline = 'alphabetic';
             ctx.fillText('Made with Vinyl Player', width - height * 0.02, height - height * 0.018);
         }
+    }
+
+    /* ================= THUMBNAIL (theme cards) ================= */
+    /**
+     * Dedicated compact render mode for theme thumbnails. Never overflows:
+     * only the theme colours, a light particle sprinkle, a mini vinyl and the
+     * song title are drawn; secondary details are intentionally omitted so
+     * every card in the library stays readable at small size. No tonearm.
+     */
+    _renderThumbnail(ctx, W, H, state, config, el, colors, time) {
+        const pad = H * 0.11;
+        const vinylSize = H * 0.58;
+        const vinylX = W - pad - vinylSize / 2;
+        const vinylY = H * 0.60;
+
+        // Accent bar
+        ctx.fillStyle = colors.accent;
+        roundRect(ctx, pad, H * 0.18, Math.min(W * 0.26, H * 0.34), Math.max(2, H * 0.045), H * 0.022);
+        ctx.fill();
+
+        // Song title (the one essential piece of text)
+        const textW = Math.min(W - pad * 1.6 - vinylSize * 0.55, W - pad * 2);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = colors.text;
+        ctx.font = `700 ${Math.round(H * 0.16)}px ${FONT}`;
+        drawTruncated(ctx, state.title || 'Song Title', pad, H * 0.52, textW);
+
+        // Artist — only when there is comfortable room for it
+        if (H * 0.16 + H * 0.13 < H * 0.75 && W > H * 1.2) {
+            ctx.fillStyle = 'rgba(255,255,255,.62)';
+            ctx.font = `400 ${Math.round(H * 0.105)}px ${FONT}`;
+            drawTruncated(ctx, state.artist || '', pad, H * 0.72, textW);
+        }
+
+        // Mini vinyl (no tonearm in thumbnails)
+        this._drawVinyl(ctx, vinylX, vinylY, vinylSize, state, { vinyl: true, tonearm: false, artwork: el.artwork }, time, null);
     }
 
     /* ================= SIDE-BY-SIDE ================= */
@@ -175,7 +221,7 @@ export class VideoComposer {
             if (showLabel) {
                 ctx.fillStyle = colors.accent;
                 ctx.font = `700 ${Math.max(13, H * 0.022)}px ${FONT}`;
-                drawTruncated(ctx, `Chapter ${String(active.index + 1).padStart(2, '0')}`, innerX, cy, innerW);
+                drawTruncated(ctx, `Chapter ${chapterNum(active.index, state.chapters ? state.chapters.length : active.index + 1)}`, innerX, cy, innerW);
                 cy += H * 0.038;
             }
             ctx.fillStyle = colors.text;
@@ -241,7 +287,7 @@ export class VideoComposer {
             if (el.chapterNumber && active.index != null) {
                 ctx.fillStyle = colors.accent;
                 ctx.font = `700 ${Math.max(14, H * 0.024)}px ${FONT}`;
-                ctx.fillText(`Chapter ${String(active.index + 1).padStart(2, '0')}`, cx, by);
+                ctx.fillText(`Chapter ${chapterNum(active.index, state.chapters ? state.chapters.length : active.index + 1)}`, cx, by);
                 by += H * 0.04;
             }
             if (el.chapterTitle) {
@@ -386,7 +432,7 @@ export class VideoComposer {
         let cy = y + H * 0.024 + lineH * 0.82;
         ctx.textAlign = 'left';
 
-        const chLabel = `Chapter ${String((active.index ?? 0) + 1).padStart(2, '0')}`;
+        const chLabel = `Chapter ${chapterNum(active.index ?? 0, state.chapters ? state.chapters.length : (active.index ?? 0) + 1)}`;
         const times = `${fmtTime(active.chapter.start)} — ${fmtTime(active.chapter.end ?? state.totalTime)}`;
 
         if (mode === 'both' || mode === 'chapter') {
@@ -483,23 +529,44 @@ export class VideoComposer {
         const showNum = mode === 'both' || mode === 'chapter';
         const showTs = mode === 'both' || mode === 'timestamp';
 
-        const columns = chapters.length > 14 && w > 500 ? 2 : 1;
-        const colW = (w - (columns - 1) * 24) / columns;
-        const perCol = Math.ceil(chapters.length / columns);
-        const rowH = Math.min(Math.max(24, h * 0.075), (h - 30) / perCol);
+        // Readable row height; page the list when there are more chapters than
+        // fit, keeping a window centred on the active chapter.
+        const rowH = Math.max(20, Math.min(34, h * 0.075));
         const fontSize = Math.max(12, Math.min(22, rowH * 0.55));
         ctx.font = `400 ${fontSize}px ${FONT}`;
-        const numW = showNum ? ctx.measureText('00').width + fontSize * 0.8 : 0;
+        const rowsFit = Math.max(1, Math.floor((h - 24) / rowH));
+        const paginated = chapters.length > rowsFit;   // dots need a slot each
+        const columns = paginated && w > 500 ? 2 : 1;
+        const colW = (w - (columns - 1) * 24) / columns;
+        const numW = showNum ? ctx.measureText('000').width + fontSize * 0.8 : 0;
         const tsW = showTs ? Math.max(ctx.measureText('00:00').width, ctx.measureText('1:00:00').width) + fontSize * 0.6 : 0;
         const gap = fontSize * 0.7;
         const titleW = Math.max(10, colW - numW - tsW - gap * 2);
+        const rowOffset = paginated ? 1 : 0;
+        const visible = paginated ? (rowsFit - 2) * columns : Math.min(chapters.length, rowsFit * columns);
+        const activeIdx = active && active.index != null ? active.index : 0;
+        let start = 0, end = Math.min(chapters.length, visible);
+        if (paginated) {
+            // Window centred on the active chapter, clamped to the range.
+            start = Math.max(0, Math.min(chapters.length - visible, activeIdx - Math.floor((visible - 1) / 2)));
+            end = start + visible;
+        }
 
-        chapters.forEach((chapter, i) => {
-            const col = Math.floor(i / perCol);
-            const row = i % perCol;
+        // Ellipsis markers for chapters outside the window (dedicated rows).
+        const drawDots = (iy) => {
+            ctx.fillStyle = 'rgba(255,255,255,.35)';
+            ctx.font = `400 ${fontSize}px ${FONT}`;
+            ctx.fillText('…', x + numW * 0.4, iy);
+        };
+
+        for (let i = start; i < end; i++) {
+            const chapter = chapters[i];
+            const pos = i - start;
+            const col = Math.floor(pos / (rowsFit - rowOffset * 2));
+            const row = pos % (rowsFit - rowOffset * 2);
             const ix = x + col * (colW + 24);
-            const iy = yTop + 18 + row * rowH;
-            if (iy > yTop + h - 6) return;
+            const iy = yTop + 22 + (row + rowOffset) * rowH;
+            if (iy > yTop + h - 6) continue;
             const isActive = active && active.index === i;
             if (isActive) {
                 ctx.fillStyle = hexA(colors.accent, 0.18);
@@ -510,7 +577,7 @@ export class VideoComposer {
             if (showNum) {
                 ctx.fillStyle = isActive ? colors.accent : 'rgba(255,255,255,.45)';
                 ctx.font = `${isActive ? '700' : '400'} ${fontSize}px ${FONT}`;
-                ctx.fillText(String(i + 1).padStart(2, '0'), cx, iy);
+                ctx.fillText(chapterNum(i, chapters.length), cx, iy);
                 cx += numW;
             }
             if (showTs) {
@@ -522,7 +589,11 @@ export class VideoComposer {
             ctx.fillStyle = isActive ? colors.accent : 'rgba(255,255,255,.7)';
             ctx.font = `${isActive ? '700' : '400'} ${fontSize}px ${FONT}`;
             drawTruncated(ctx, chapter.title || `Chapter ${i + 1}`, cx, iy, titleW);
-        });
+        }
+        if (paginated) {
+            drawDots(yTop + 22);
+            drawDots(yTop + 22 + (rowsFit - 1) * rowH);
+        }
         ctx.restore();
     }
 
@@ -571,6 +642,15 @@ export function fmtTime(s) {
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
     const mm = (h > 0 ? String(m).padStart(2, '0') : String(m));
     return (h > 0 ? h + ':' : '') + mm + ':' + String(sec).padStart(2, '0');
+}
+
+/**
+ * Zero-padded chapter number, "01", "02" … "100" when the playlist has 100+
+ * chapters. Width adapts to the total count so numbering stays consistent.
+ */
+function chapterNum(i, total) {
+    const w = Math.max(2, String(Math.max(1, total)).length);
+    return String(i + 1).padStart(w, '0');
 }
 
 function roundRect(ctx, x, y, w, h, r) {
