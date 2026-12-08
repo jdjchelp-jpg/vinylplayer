@@ -80,7 +80,7 @@
                 </svg>
                 <span>Load from file</span>
                 <input type="file" id="fileInput"
-                    accept=".mp3,.m4a,.flac,.wav,.wma,.ogg,.oga,.opus,.alac,.aiff,.aif,.m4b,.m4p,.aac,.ac3,.amr,.ape,.wv,.tta,.mpc,.mp2,.mid,.midi,.mod,.s3m,.xm,.it,.mp4,.m4v,.mkv,.mov,.webm,.avi,.wmv,.ts,.mts,.m2ts,.vob,.mpg,.mpeg,.m1v,.m2v,.ogv,.flv,.f4v,.3gp,.3g2,.asf,.rm,.rmvb,.divx,.xvid,.amv,.bik,.nsv,.dvr-ms,.wtv,.mka,.mks"
+                    accept=".mp3,.m4a,.flac,.wav,.wma,.ogg,.oga,.opus,.alac,.aiff,.aif,.m4b,.m4p,.aac,.ac3,.amr,.ape,.wv,.tta,.mpc,.mp2,.mid,.midi,.mod,.s3m,.xm,.it,.mp4,.m4v,.mkv,.mov,.webm,.avi,.wmv,.ts,.mts,.m2ts,.vob,.mpg,.mpeg,.m1v,.m2v,.ogv,.flv,.f4v,.3gp,.3g2,.asf,.rm,.rmvb,.divx,.xvid,.amv,.bik,.nsv,.dvr-ms,.wtv,.mka,.mks,.lrc,.txt,.srt,.vtt,.ass,.ssa"
                     multiple="">
             </label>
             <button class="menu-item" id="loadUrlBtn">
@@ -319,6 +319,7 @@
         <div class="modal-content">
             <h2 data-i18n="lyrics">Lyrics</h2>
             <div id="lyricsContent" class="lyrics-content"></div>
+            <am-lyrics id="amLyrics" autoscroll interpolate highlight-color="#73d2ff"></am-lyrics>
             <div class="modal-buttons">
                 <button class="modal-btn" id="lyricsCloseBtn" data-i18n="close">Close</button>
             </div>
@@ -704,6 +705,7 @@
     <script src="js/ffmpeg-util.js"></script>
     <script src="js/ffmpeg.js"></script>
     <script type="module" src="js/main.js"></script>
+    <script type="module" src="https://cdn.jsdelivr.net/npm/@uimaxbai/am-lyrics/dist/src/am-lyrics.min.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {

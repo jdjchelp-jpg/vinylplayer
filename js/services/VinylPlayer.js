@@ -21,6 +21,7 @@ const SUPPORTED_VIDEO = new Set([
     'nsv','dvr-ms','wtv'
 ]);
 const SUPPORTED_EXTENSIONS = new Set([...SUPPORTED_AUDIO, ...SUPPORTED_VIDEO]);
+const LYRIC_EXTENSIONS = new Set(['lrc', 'txt', 'srt', 'vtt', 'ass', 'ssa']);
 
 export class VinylPlayer {
     constructor() {
@@ -76,6 +77,7 @@ export class VinylPlayer {
             lyricsToggle: document.querySelector('.lyrics-toggle'),
             lyricsModal: document.getElementById('lyricsModal'),
             lyricsContent: document.getElementById('lyricsContent'),
+            amLyrics: document.getElementById('amLyrics'),
             lyricsCloseBtn: document.getElementById('lyricsCloseBtn'),
             languageSelect: document.getElementById('languageSelect'),
             showLyricsToggle: document.getElementById('showLyricsToggle'),
@@ -392,6 +394,11 @@ export class VinylPlayer {
         }
 
         this.syncActiveChapter(current);
+        this.syncLyrics(current);
+        if (this.elements.amLyrics) {
+            this.elements.amLyrics.currentTime = current * 1000;
+            this.elements.amLyrics.paused = media.paused;
+        }
     }
 
     syncActiveChapter(currentTime) {
@@ -865,6 +872,7 @@ export class VinylPlayer {
 
         const rejectedFiles = [];
         const newTracks = [];
+        const lyricFiles = new Map();
         const existingKeys = new Set(
             this.playlistManager.queue
                 .filter(t => t.file)
@@ -874,6 +882,12 @@ export class VinylPlayer {
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
             const ext = file.name.split('.').pop().toLowerCase();
+
+            if (LYRIC_EXTENSIONS.has(ext)) {
+                const base = file.name.replace(/\.[^.]+$/, '').toLowerCase();
+                lyricFiles.set(base, file);
+                continue;
+            }
 
             if (!SUPPORTED_EXTENSIONS.has(ext)) {
                 rejectedFiles.push(file.name);
@@ -895,6 +909,12 @@ export class VinylPlayer {
                 file: file
             });
         }
+
+        // Sidecar lyrics are attached by matching the audio/video filename.
+        newTracks.forEach(track => {
+            const sidecar = lyricFiles.get(track.title.toLowerCase());
+            if (sidecar) track.lyricsFile = sidecar;
+        });
 
         if (rejectedFiles.length > 0) {
             const names = rejectedFiles.length <= 3
@@ -1291,15 +1311,26 @@ export class VinylPlayer {
         // Clear lyrics by default
         this.elements.lyricsContent.textContent = translations[this.currentLang].noLyrics;
         this.elements.lyricsToggle.style.display = 'none';
+        if (this.elements.amLyrics) this.elements.amLyrics.style.display = 'block';
 
         // Update song-info-capsule pill text
         const trackTitle = (typeof trackOrId === 'object' && trackOrId) ? (trackOrId.title || '') : '';
         this.updateSongCapsule(trackTitle);
 
         const track = trackOrId;
+        if (track.lyricsText) this.applyLyrics(track.lyricsText);
+        else if (track.lyricsFile) track.lyricsFile.text().then(text => {
+            track.lyricsText = text;
+            if (this.playlistManager.getCurrentTrack() === track) this.applyLyrics(text);
+        });
         this.elements.textTitle.textContent = track.title;
         if (this.elements.navPlayerBtn) this.elements.navPlayerBtn.textContent = track.title;
         this.elements.textAuthor.textContent = "Local File";
+        if (this.elements.amLyrics) {
+            this.elements.amLyrics.setAttribute('song-title', track.title || '');
+            this.elements.amLyrics.setAttribute('song-artist', track.artist || '');
+            this.elements.amLyrics.setAttribute('query', `${track.title || ''} ${track.artist || ''}`.trim());
+        }
         // Use the grooved vinyl artwork for tracks without embedded cover art.
         // Embedded artwork below still replaces this fallback when available.
         this.elements.vinylCover.style.backgroundImage = "url('images/vinyl.png')";
@@ -1340,8 +1371,7 @@ export class VinylPlayer {
                     if (tags.lyrics) {
                         const lyricsText = tags.lyrics.lyrics || tags.lyrics;
                         if (lyricsText && lyricsText.trim().length > 0) {
-                            this.elements.lyricsContent.textContent = lyricsText;
-                            this.elements.lyricsToggle.style.display = 'block';
+                            if (!track.lyricsText) this.applyLyrics(lyricsText);
                             // Update capsule with title from tags
                             if (tags.title) {
                                 this.updateSongCapsule(tags.title);
@@ -1359,6 +1389,48 @@ export class VinylPlayer {
                 onError: (error) => console.log('Error reading tags:', error)
             });
         }
+    }
+
+    parseLyrics(text) {
+        const lines = [];
+        const lrc = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/;
+        const subtitle = /(?:\d{2}:)?\d{2}:\d{2}[,.]\d{3}\s*-->\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{3}/;
+        const rows = String(text || '').replace(/\r/g, '').split('\n');
+        rows.forEach(row => {
+            const match = row.match(lrc);
+            if (match) {
+                const fraction = String(match[3] || '0').padEnd(3, '0');
+                lines.push({ time: Number(match[1]) * 60 + Number(match[2]) + Number(fraction) / 1000, text: match[4].trim() });
+                return;
+            }
+            if (subtitle.test(row)) {
+                const start = row.split('-->')[0].trim().replace(',', '.').split(':');
+                const time = start.length === 3 ? Number(start[0]) * 3600 + Number(start[1]) * 60 + Number(start[2]) : 0;
+                lines.push({ time, text: '' });
+                return;
+            }
+            if (row.trim() && !/^\d+$/.test(row.trim()) && !/^WEBVTT|^\[.*:.*\]/i.test(row.trim())) lines.push({ time: null, text: row.trim() });
+        });
+        return lines.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
+    }
+
+    applyLyrics(text) {
+        const lines = this.parseLyrics(text);
+        if (!lines.length) return;
+        if (this.elements.amLyrics) this.elements.amLyrics.style.display = 'none';
+        this.elements.lyricsContent.innerHTML = lines.map(line => `<div class="lyric-line"${line.time == null ? '' : ` data-time="${line.time}"`}>${this._escHtml(line.text)}</div>`).join('');
+        this.elements.lyricsToggle.style.display = 'block';
+        const media = this.isVideo ? this.localVideo : this.localAudio;
+        this.syncLyrics(media?.currentTime || 0);
+    }
+
+    syncLyrics(currentTime) {
+        const lines = [...(this.elements.lyricsContent?.querySelectorAll('.lyric-line') || [])];
+        if (!lines.length) return;
+        let active = -1;
+        lines.forEach((line, index) => { if (line.dataset.time !== undefined && Number(line.dataset.time) <= currentTime) active = index; });
+        lines.forEach((line, index) => line.classList.toggle('active', index === active));
+        if (active >= 0 && lines[active].scrollIntoView) lines[active].scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
 
     updatePlayButtonIcon(isPlaying) {

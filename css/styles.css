@@ -1328,6 +1328,27 @@ body .desc-container {
     line-height: 1.6;
 }
 
+.lyric-line {
+    padding: 7px 12px;
+    border-radius: 10px;
+    color: var(--clr-text-muted);
+    transition: color .2s ease, background .2s ease, transform .2s ease;
+}
+
+.lyric-line.active {
+    color: #75d6ff;
+    background: rgba(65, 160, 255, .16);
+    font-weight: 700;
+    transform: translateX(4px);
+}
+
+#amLyrics {
+    display: block;
+    min-height: 260px;
+    --am-lyrics-highlight-color: #73d2ff;
+    --am-lyrics-highlight-surface: rgba(115, 210, 255, .14);
+}
+
 /* Language Select */
 #languageSelect {
     background: var(--clr-input-bg);
