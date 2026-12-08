@@ -867,7 +867,7 @@ export class VinylPlayer {
         });
     }
 
-    handleFileUpload(files) {
+    async handleFileUpload(files) {
         if (!files || files.length === 0) return;
 
         const rejectedFiles = [];
@@ -913,8 +913,24 @@ export class VinylPlayer {
         // Sidecar lyrics are attached by matching the audio/video filename.
         newTracks.forEach(track => {
             const sidecar = lyricFiles.get(track.title.toLowerCase());
-            if (sidecar) track.lyricsFile = sidecar;
+            const fallback = lyricFiles.size === 1 ? [...lyricFiles.values()][0] : null;
+            if (sidecar || fallback) track.lyricsFile = sidecar || fallback;
         });
+
+        // Lyrics can be added after the track is already playing. Keep the
+        // current song in place and attach the new sidecar instead of treating
+        // it as a media replacement.
+        if (lyricFiles.size && newTracks.length === 0) {
+            const current = this.playlistManager.getCurrentTrack();
+            const lyricFile = [...lyricFiles.values()][0];
+            if (current && lyricFile) {
+                current.lyricsFile = lyricFile;
+                current.lyricsText = await lyricFile.text();
+                this.applyLyrics(current.lyricsText);
+                this.showNotification('Lyrics added to the current track', 'success');
+                return;
+            }
+        }
 
         if (rejectedFiles.length > 0) {
             const names = rejectedFiles.length <= 3
