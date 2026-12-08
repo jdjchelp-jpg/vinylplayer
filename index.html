@@ -317,7 +317,17 @@
 
     <div class="modal" id="lyricsModal">
         <div class="modal-content">
-            <h2 data-i18n="lyrics">Lyrics</h2>
+            <div class="lyrics-toolbar">
+                <button class="lyrics-tool-btn" id="lyricsCloseTopBtn" type="button" aria-label="Close">×</button>
+                <button class="lyrics-tool-btn" type="button" aria-label="Lyrics">♧</button>
+                <button class="lyrics-tool-btn" type="button" aria-label="Waveform">▥</button>
+                <button class="lyrics-tool-btn" id="lyricsVisibilityBtn" type="button" aria-label="Toggle lyrics">◉</button>
+                <span class="lyrics-toolbar-spacer"></span>
+                <span class="lyrics-toolbar-icon">♬</span>
+                <span class="lyrics-toolbar-icon">文</span>
+                <select class="lyrics-auto-select" aria-label="Lyrics mode"><option>Auto</option><option>Line</option><option>Word</option></select>
+                <button class="lyrics-tool-btn" type="button" aria-label="Download lyrics">⇩</button>
+            </div>
             <div class="lyrics-layout">
                 <aside class="lyrics-player-panel">
                     <div id="lyricsVinyl" class="lyrics-vinyl" aria-hidden="true"></div>

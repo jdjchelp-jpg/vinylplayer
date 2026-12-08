@@ -1357,6 +1357,44 @@ body .desc-container {
     width: min(38vw, 540px);
 }
 
+#lyricsModal .lyrics-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin-bottom: 8px;
+}
+
+.lyrics-tool-btn,
+.lyrics-toolbar-icon,
+.lyrics-auto-select {
+    color: rgba(255,255,255,.82);
+    background: rgba(255,255,255,.035);
+    border: 0;
+    border-radius: 50%;
+    width: 38px;
+    height: 38px;
+    display: inline-grid;
+    place-items: center;
+    font: inherit;
+}
+
+.lyrics-tool-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
+.lyrics-toolbar-spacer { flex: 1; }
+.lyrics-toolbar-icon { background: transparent; font-size: 1.05rem; }
+.lyrics-auto-select { width: 80px; border-radius: 8px; padding: 0 8px; background: rgba(255,255,255,.06); }
+
+#lyricsModal .lyrics-layout {
+    grid-template-columns: minmax(300px, 43%) minmax(0, 57%);
+    gap: clamp(28px, 4vw, 70px);
+}
+
+#lyricsModal .lyrics-player-panel { text-align: left; padding-left: clamp(8px, 3vw, 48px); }
+#lyricsModal .lyrics-vinyl { width: min(31vw, 430px); margin-left: 0; }
+#lyricsModal .lyrics-player-panel h3 { font-size: clamp(1.15rem, 2vw, 1.45rem); }
+#lyricsModal .lyrics-reader { padding-right: clamp(10px, 4vw, 72px); }
+.lyrics-reader-hidden { opacity: 0; pointer-events: none; }
+
 #lyricsModal h2 { text-align: left; }
 
 .lyrics-layout {
@@ -1402,6 +1440,9 @@ body .desc-container {
     border-radius: 10px;
     color: var(--clr-text-muted);
     transition: color .2s ease, background .2s ease, transform .2s ease;
+    filter: blur(calc(var(--lyric-distance, 0) * 1.35px));
+    opacity: calc(1 - min(var(--lyric-distance, 0) * .13, .72));
+    transform: scale(calc(1 - min(var(--lyric-distance, 0) * .012, .08)));
 }
 
 .lyric-line.active {
@@ -1423,6 +1464,11 @@ body .desc-container {
     .lyrics-layout { grid-template-columns: 1fr; gap: 18px; }
     .lyrics-vinyl { width: min(62vw, 300px); margin-bottom: 14px; }
     .lyrics-reader { max-height: 48vh; }
+}
+
+@media (min-width: 761px) {
+    #lyricsModal.lyrics-fullscreen .modal-content { padding-left: clamp(28px, 4vw, 78px); padding-right: clamp(28px, 4vw, 78px); }
+    #lyricsModal.lyrics-fullscreen .lyrics-layout { grid-template-columns: 43% 57%; }
 }
 
 .lyrics-credit {

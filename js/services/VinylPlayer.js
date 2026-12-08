@@ -86,6 +86,8 @@ export class VinylPlayer {
             lyricsDuration: document.getElementById('lyricsDuration'),
             lyricsCloseBtn: document.getElementById('lyricsCloseBtn'),
             lyricsFullscreenBtn: document.getElementById('lyricsFullscreenBtn'),
+            lyricsCloseTopBtn: document.getElementById('lyricsCloseTopBtn'),
+            lyricsVisibilityBtn: document.getElementById('lyricsVisibilityBtn'),
             languageSelect: document.getElementById('languageSelect'),
             showLyricsToggle: document.getElementById('showLyricsToggle'),
             showChaptersToggle: document.getElementById('showChaptersToggle'),
@@ -441,6 +443,13 @@ export class VinylPlayer {
             this.elements.lyricsFullscreenBtn.textContent = fullscreen ? '⤢ Windowed' : '⛶ Fullscreen';
             if (fullscreen && modal.requestFullscreen) modal.requestFullscreen().catch(() => {});
             if (!fullscreen && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+        });
+        this.elements.lyricsCloseTopBtn?.addEventListener('click', () => this.elements.lyricsCloseBtn?.click());
+        this.elements.lyricsVisibilityBtn?.addEventListener('click', () => {
+            const reader = this.elements.lyricsModal?.querySelector('.lyrics-reader');
+            if (!reader) return;
+            const hidden = reader.classList.toggle('lyrics-reader-hidden');
+            this.elements.lyricsVisibilityBtn.textContent = hidden ? '◌' : '◉';
         });
         this.elements.amLyrics?.addEventListener('line-click', (event) => {
             const media = this.isVideo ? this.localVideo : this.localAudio;
@@ -1531,7 +1540,11 @@ export class VinylPlayer {
         if (!lines.length) return;
         let active = -1;
         lines.forEach((line, index) => { if (line.dataset.time !== undefined && Number(line.dataset.time) <= currentTime) active = index; });
-        lines.forEach((line, index) => line.classList.toggle('active', index === active));
+        lines.forEach((line, index) => {
+            const distance = active < 0 ? 99 : Math.abs(index - active);
+            line.classList.toggle('active', index === active);
+            line.style.setProperty('--lyric-distance', distance);
+        });
         if (active >= 0 && lines[active].scrollIntoView) lines[active].scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
 
