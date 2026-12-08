@@ -1449,18 +1449,6 @@ body .desc-container {
     box-shadow: inset 0 0 0 1px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.12);
     pointer-events: none;
 }
-.lyrics-vinyl::after {
-    content: '';
-    position: absolute;
-    width: 12%;
-    aspect-ratio: 1;
-    left: 44%;
-    top: 44%;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #f1f1f1 0 8%, #a7a7a7 18%, #171717 34%, #050505 68%);
-    box-shadow: 0 0 0 1px rgba(255,255,255,.45), 0 0 0 7px rgba(0,0,0,.14);
-    pointer-events: none;
-}
 .lyrics-vinyl.playing { animation-play-state: running; }
 .lyrics-player-panel h3 { margin: 0; font-size: clamp(1.1rem, 2vw, 1.5rem); }
 .lyrics-player-panel p { margin: 5px 0 22px; color: var(--clr-text-muted); }
