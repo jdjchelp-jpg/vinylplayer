@@ -1407,6 +1407,7 @@ body .desc-container {
 
 .lyrics-player-panel { align-self: center; }
 .lyrics-vinyl {
+    position: relative;
     width: min(34vw, 430px);
     aspect-ratio: 1;
     margin: 0 auto 24px;
@@ -1415,6 +1416,27 @@ body .desc-container {
     box-shadow: 0 0 0 1px rgba(255,255,255,.72), 0 24px 80px rgba(0,0,0,.55);
     animation: lyricsVinylSpin 12s linear infinite;
     animation-play-state: paused;
+}
+.lyrics-vinyl::before {
+    content: '';
+    position: absolute;
+    inset: 6.5%;
+    border: 1px solid rgba(255,255,255,.28);
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.12);
+    pointer-events: none;
+}
+.lyrics-vinyl::after {
+    content: '';
+    position: absolute;
+    width: 12%;
+    aspect-ratio: 1;
+    left: 44%;
+    top: 44%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #f1f1f1 0 8%, #a7a7a7 18%, #171717 34%, #050505 68%);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.45), 0 0 0 7px rgba(0,0,0,.14);
+    pointer-events: none;
 }
 .lyrics-vinyl.playing { animation-play-state: running; }
 .lyrics-player-panel h3 { margin: 0; font-size: clamp(1.1rem, 2vw, 1.5rem); }
