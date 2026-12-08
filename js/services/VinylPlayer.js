@@ -421,6 +421,14 @@ export class VinylPlayer {
     }
 
     setupEventListeners() {
+        this.elements.amLyrics?.addEventListener('line-click', (event) => {
+            const media = this.isVideo ? this.localVideo : this.localAudio;
+            const timestamp = Number(event.detail?.timestamp);
+            if (media && Number.isFinite(timestamp)) {
+                media.currentTime = timestamp / 1000;
+                media.play().catch(() => {});
+            }
+        });
         // Menu Toggle
         if (this.elements.menuToggle && this.elements.menuItems) {
             this.elements.menuToggle.addEventListener('click', () => {
@@ -1327,7 +1335,12 @@ export class VinylPlayer {
         // Clear lyrics by default
         this.elements.lyricsContent.textContent = translations[this.currentLang].noLyrics;
         this.elements.lyricsToggle.style.display = 'none';
-        if (this.elements.amLyrics) this.elements.amLyrics.style.display = 'block';
+        this.elements.lyricsContent.style.display = 'none';
+        if (this.elements.amLyrics) {
+            this.elements.amLyrics.style.display = customElements.get('am-lyrics') ? 'block' : 'none';
+            this.elements.amLyrics.ttml = '';
+        }
+        if (!customElements.get('am-lyrics')) this.elements.lyricsContent.style.display = 'block';
 
         // Update song-info-capsule pill text
         const trackTitle = (typeof trackOrId === 'object' && trackOrId) ? (trackOrId.title || '') : '';
@@ -1433,7 +1446,20 @@ export class VinylPlayer {
     applyLyrics(text) {
         const lines = this.parseLyrics(text);
         if (!lines.length) return;
-        if (this.elements.amLyrics) this.elements.amLyrics.style.display = 'none';
+        const timed = lines.filter(line => line.time != null);
+        if (this.elements.amLyrics && timed.length && customElements.get('am-lyrics')) {
+            const body = timed.map((line, index) => {
+                const end = timed[index + 1]?.time ?? (line.time + 8);
+                const begin = line.time.toFixed(3) + 's';
+                return `<p begin="${begin}" end="${end.toFixed(3)}s">${this._escHtml(line.text)}</p>`;
+            }).join('');
+            this.elements.amLyrics.ttml = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${body}</div></body></tt>`;
+            this.elements.amLyrics.style.display = 'block';
+            this.elements.lyricsContent.style.display = 'none';
+        } else {
+            if (this.elements.amLyrics) this.elements.amLyrics.style.display = 'none';
+            this.elements.lyricsContent.style.display = 'block';
+        }
         this.elements.lyricsContent.innerHTML = lines.map(line => `<div class="lyric-line"${line.time == null ? '' : ` data-time="${line.time}"`}>${this._escHtml(line.text)}</div>`).join('');
         this.elements.lyricsToggle.style.display = 'block';
         const media = this.isVideo ? this.localVideo : this.localAudio;
