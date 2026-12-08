@@ -78,6 +78,12 @@ export class VinylPlayer {
             lyricsModal: document.getElementById('lyricsModal'),
             lyricsContent: document.getElementById('lyricsContent'),
             amLyrics: document.getElementById('amLyrics'),
+            lyricsVinyl: document.getElementById('lyricsVinyl'),
+            lyricsTrackTitle: document.getElementById('lyricsTrackTitle'),
+            lyricsTrackArtist: document.getElementById('lyricsTrackArtist'),
+            lyricsProgress: document.getElementById('lyricsProgress'),
+            lyricsCurrentTime: document.getElementById('lyricsCurrentTime'),
+            lyricsDuration: document.getElementById('lyricsDuration'),
             lyricsCloseBtn: document.getElementById('lyricsCloseBtn'),
             languageSelect: document.getElementById('languageSelect'),
             showLyricsToggle: document.getElementById('showLyricsToggle'),
@@ -378,6 +384,9 @@ export class VinylPlayer {
         if (this.elements.currentTime) {
             this.elements.currentTime.textContent = this.formatTime(current);
         }
+        if (this.elements.lyricsCurrentTime) this.elements.lyricsCurrentTime.textContent = this.formatTime(current);
+        if (this.elements.lyricsDuration) this.elements.lyricsDuration.textContent = this.formatTime(media.duration || 0);
+        if (this.elements.lyricsProgress) this.elements.lyricsProgress.value = media.duration ? (current / media.duration) * 100 : 0;
         if (this.loopMode === 'chapter' && this.chapters.length) {
             let index = -1;
             for (let i = this.chapters.length - 1; i >= 0; i--) {
@@ -421,6 +430,10 @@ export class VinylPlayer {
     }
 
     setupEventListeners() {
+        this.elements.lyricsProgress?.addEventListener('input', (event) => {
+            const media = this.isVideo ? this.localVideo : this.localAudio;
+            if (media?.duration) media.currentTime = (Number(event.target.value) / 100) * media.duration;
+        });
         this.elements.amLyrics?.addEventListener('line-click', (event) => {
             const media = this.isVideo ? this.localVideo : this.localAudio;
             const timestamp = Number(event.detail?.timestamp);
@@ -1306,12 +1319,14 @@ export class VinylPlayer {
         if (this.elements.vinylCover) {
             this.elements.vinylCover.classList.add('playing');
         }
+        this.elements.lyricsVinyl?.classList.add('playing');
     }
 
     stopRotation() {
         if (this.elements.vinylCover) {
             this.elements.vinylCover.classList.remove('playing');
         }
+        this.elements.lyricsVinyl?.classList.remove('playing');
     }
 
     moveToneArmToRecord() {
@@ -1353,6 +1368,8 @@ export class VinylPlayer {
             if (this.playlistManager.getCurrentTrack() === track) this.applyLyrics(text);
         });
         this.elements.textTitle.textContent = track.title;
+        if (this.elements.lyricsTrackTitle) this.elements.lyricsTrackTitle.textContent = track.title || 'Unknown Title';
+        if (this.elements.lyricsTrackArtist) this.elements.lyricsTrackArtist.textContent = track.artist || 'Local File';
         if (this.elements.navPlayerBtn) this.elements.navPlayerBtn.textContent = track.title;
         this.elements.textAuthor.textContent = "Local File";
         if (this.elements.amLyrics) {
@@ -1363,6 +1380,7 @@ export class VinylPlayer {
         // Use the grooved vinyl artwork for tracks without embedded cover art.
         // Embedded artwork below still replaces this fallback when available.
         this.elements.vinylCover.style.backgroundImage = "url('images/vinyl.png')";
+        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = "url('images/vinyl.png')";
         this.elements.vinylCover.classList.remove('has-track-cover');
 
         this.updateDesc(this.elements.textAuthor.textContent, track.title);
@@ -1379,6 +1397,8 @@ export class VinylPlayer {
                     const tags = tag.tags;
                     if (tags.title) this.elements.textTitle.textContent = tags.title;
                     if (tags.artist) this.elements.textAuthor.textContent = tags.artist;
+                    if (this.elements.lyricsTrackTitle) this.elements.lyricsTrackTitle.textContent = this.elements.textTitle.textContent;
+                    if (this.elements.lyricsTrackArtist) this.elements.lyricsTrackArtist.textContent = this.elements.textAuthor.textContent;
                     this.updateDesc(this.elements.textAuthor.textContent, this.elements.textTitle.textContent);
 
                     let base64 = null;
@@ -1390,6 +1410,7 @@ export class VinylPlayer {
                         }
                         base64 = "data:" + format + ";base64," + window.btoa(base64String);
                         this.elements.vinylCover.style.backgroundImage = `url('${base64}')`;
+                        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = `url('${base64}')`;
                         this.elements.vinylCover.classList.add('has-track-cover');
                         // Set albumCoverImg for canvas export
                         this.albumCoverImg = new Image();

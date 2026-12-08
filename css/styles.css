@@ -1328,6 +1328,34 @@ body .desc-container {
 
 #lyricsModal h2 { text-align: left; }
 
+.lyrics-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 42%) minmax(0, 1fr);
+    gap: clamp(24px, 5vw, 72px);
+    min-height: min(68vh, 640px);
+    align-items: center;
+}
+
+.lyrics-player-panel { align-self: center; }
+.lyrics-vinyl {
+    width: min(34vw, 430px);
+    aspect-ratio: 1;
+    margin: 0 auto 24px;
+    border-radius: 50%;
+    background: center / cover no-repeat url('../images/vinyl.png');
+    box-shadow: 0 0 0 1px rgba(255,255,255,.72), 0 24px 80px rgba(0,0,0,.55);
+    animation: lyricsVinylSpin 12s linear infinite;
+    animation-play-state: paused;
+}
+.lyrics-vinyl.playing { animation-play-state: running; }
+.lyrics-player-panel h3 { margin: 0; font-size: clamp(1.1rem, 2vw, 1.5rem); }
+.lyrics-player-panel p { margin: 5px 0 22px; color: var(--clr-text-muted); }
+.lyrics-mini-progress { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; color: var(--clr-text-muted); font-size: .75rem; }
+.lyrics-mini-progress input { width: 100%; accent-color: #73d2ff; }
+.lyrics-reader { min-width: 0; max-height: min(68vh, 640px); overflow: hidden; }
+
+@keyframes lyricsVinylSpin { to { transform: rotate(360deg); } }
+
 .lyrics-content {
     max-height: min(68vh, 640px);
     overflow-y: auto;
@@ -1358,6 +1386,12 @@ body .desc-container {
     width: 100%;
     --am-lyrics-highlight-color: #73d2ff;
     --am-lyrics-highlight-surface: rgba(115, 210, 255, .14);
+}
+
+@media (max-width: 760px) {
+    .lyrics-layout { grid-template-columns: 1fr; gap: 18px; }
+    .lyrics-vinyl { width: min(62vw, 300px); margin-bottom: 14px; }
+    .lyrics-reader { max-height: 48vh; }
 }
 
 .lyrics-credit {

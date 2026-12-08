@@ -318,8 +318,18 @@
     <div class="modal" id="lyricsModal">
         <div class="modal-content">
             <h2 data-i18n="lyrics">Lyrics</h2>
-            <div id="lyricsContent" class="lyrics-content"></div>
-            <am-lyrics id="amLyrics" autoscroll interpolate highlight-color="#73d2ff"></am-lyrics>
+            <div class="lyrics-layout">
+                <aside class="lyrics-player-panel">
+                    <div id="lyricsVinyl" class="lyrics-vinyl" aria-hidden="true"></div>
+                    <h3 id="lyricsTrackTitle">Unknown Title</h3>
+                    <p id="lyricsTrackArtist">Local File</p>
+                    <div class="lyrics-mini-progress"><span id="lyricsCurrentTime">0:00</span><input id="lyricsProgress" type="range" min="0" max="100" value="0" aria-label="Lyrics progress"><span id="lyricsDuration">0:00</span></div>
+                </aside>
+                <section class="lyrics-reader">
+                    <div id="lyricsContent" class="lyrics-content"></div>
+                    <am-lyrics id="amLyrics" autoscroll interpolate highlight-color="#73d2ff"></am-lyrics>
+                </section>
+            </div>
             <p class="lyrics-credit">Lyrics powered by <a href="https://lrc.red" target="_blank" rel="noopener noreferrer">lrc.red</a></p>
             <div class="modal-buttons">
                 <button class="modal-btn" id="lyricsCloseBtn" data-i18n="close">Close</button>
