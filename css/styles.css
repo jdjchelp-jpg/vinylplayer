@@ -1326,6 +1326,37 @@ body .desc-container {
     backdrop-filter: blur(28px) saturate(130%);
 }
 
+#lyricsModal.lyrics-fullscreen {
+    display: flex !important;
+    padding: 0;
+    background: rgba(0, 0, 0, .72);
+    backdrop-filter: blur(24px) saturate(70%);
+}
+
+#lyricsModal.lyrics-fullscreen .modal-content {
+    width: 100vw;
+    max-width: none;
+    min-height: 100vh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    padding: clamp(24px, 4vw, 64px);
+    background: rgba(3, 4, 8, .9);
+    box-shadow: none;
+}
+
+#lyricsModal.lyrics-fullscreen .lyrics-layout {
+    min-height: calc(100vh - 150px);
+}
+
+#lyricsModal.lyrics-fullscreen .lyrics-reader {
+    max-height: calc(100vh - 170px);
+}
+
+#lyricsModal.lyrics-fullscreen .lyrics-vinyl {
+    width: min(38vw, 540px);
+}
+
 #lyricsModal h2 { text-align: left; }
 
 .lyrics-layout {

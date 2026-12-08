@@ -85,6 +85,7 @@ export class VinylPlayer {
             lyricsCurrentTime: document.getElementById('lyricsCurrentTime'),
             lyricsDuration: document.getElementById('lyricsDuration'),
             lyricsCloseBtn: document.getElementById('lyricsCloseBtn'),
+            lyricsFullscreenBtn: document.getElementById('lyricsFullscreenBtn'),
             languageSelect: document.getElementById('languageSelect'),
             showLyricsToggle: document.getElementById('showLyricsToggle'),
             showChaptersToggle: document.getElementById('showChaptersToggle'),
@@ -434,6 +435,13 @@ export class VinylPlayer {
             const media = this.isVideo ? this.localVideo : this.localAudio;
             if (media?.duration) media.currentTime = (Number(event.target.value) / 100) * media.duration;
         });
+        this.elements.lyricsFullscreenBtn?.addEventListener('click', () => {
+            const modal = this.elements.lyricsModal;
+            const fullscreen = modal.classList.toggle('lyrics-fullscreen');
+            this.elements.lyricsFullscreenBtn.textContent = fullscreen ? '⤢ Windowed' : '⛶ Fullscreen';
+            if (fullscreen && modal.requestFullscreen) modal.requestFullscreen().catch(() => {});
+            if (!fullscreen && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+        });
         this.elements.amLyrics?.addEventListener('line-click', (event) => {
             const media = this.isVideo ? this.localVideo : this.localAudio;
             const timestamp = Number(event.detail?.timestamp);
@@ -467,6 +475,8 @@ export class VinylPlayer {
 
         if (this.elements.lyricsCloseBtn) {
             this.elements.lyricsCloseBtn.addEventListener('click', () => {
+                this.elements.lyricsModal.classList.remove('lyrics-fullscreen');
+                if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
                 this.elements.lyricsModal.style.display = 'none';
             });
         }
