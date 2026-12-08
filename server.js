@@ -104,7 +104,7 @@ const server = http.createServer((req, res) => {
     });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
     const url = `http://localhost:${PORT}`;
     console.log(`Serving ${ROOT} at ${url} (cross-origin isolated)`);
     console.log(`On your phone, use this PC's LAN address: http://${Object.values(require('os').networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address)[0] || 'localhost'}:${PORT}`);
