@@ -387,7 +387,11 @@ export class VinylPlayer {
         }
         if (this.elements.lyricsCurrentTime) this.elements.lyricsCurrentTime.textContent = this.formatTime(current);
         if (this.elements.lyricsDuration) this.elements.lyricsDuration.textContent = this.formatTime(media.duration || 0);
-        if (this.elements.lyricsProgress) this.elements.lyricsProgress.value = media.duration ? (current / media.duration) * 100 : 0;
+        if (this.elements.lyricsProgress) {
+            const progress = media.duration ? (current / media.duration) * 100 : 0;
+            this.elements.lyricsProgress.value = progress;
+            this.elements.lyricsProgress.style.setProperty('--progress', `${progress}%`);
+        }
         if (this.loopMode === 'chapter' && this.chapters.length) {
             let index = -1;
             for (let i = this.chapters.length - 1; i >= 0; i--) {
@@ -433,7 +437,9 @@ export class VinylPlayer {
     setupEventListeners() {
         this.elements.lyricsProgress?.addEventListener('input', (event) => {
             const media = this.isVideo ? this.localVideo : this.localAudio;
-            if (media?.duration) media.currentTime = (Number(event.target.value) / 100) * media.duration;
+            const value = Number(event.target.value);
+            event.target.style.setProperty('--progress', `${value}%`);
+            if (media?.duration) media.currentTime = (value / 100) * media.duration;
         });
         this.elements.lyricsFullscreenBtn?.addEventListener('click', () => {
             const modal = this.elements.lyricsModal;
