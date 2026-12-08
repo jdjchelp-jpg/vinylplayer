@@ -1316,6 +1316,7 @@ export class VinylPlayer {
 
     setVolume(vol) {
         this.volume = vol;
+        this.elements.volumeSlider?.style.setProperty('--volume', `${vol}%`);
         this.localAudio.volume = vol / 100;
         this.localVideo.volume = vol / 100;
         if (this.isYouTube) this.youtubePlayer?.command('setVolume', [vol]);
