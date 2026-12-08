@@ -1461,6 +1461,8 @@ body .desc-container {
 .lyrics-vinyl.playing { animation-play-state: running; }
 .lyrics-player-panel h3 { margin: 0; font-size: clamp(1.1rem, 2vw, 1.5rem); }
 .lyrics-player-panel p { margin: 5px 0 22px; color: var(--clr-text-muted); }
+.lyrics-like-btn { float: right; margin-top: -40px; border: 0; background: transparent; color: rgba(255,255,255,.75); font-size: 1.35rem; cursor: pointer; }
+.lyrics-like-btn:hover, .lyrics-like-btn.active { color: #fff; transform: scale(1.08); }
 .lyrics-mini-progress { display: grid; grid-template-columns: 42px minmax(120px, 1fr) 42px; gap: 12px; align-items: center; color: rgba(255,255,255,.72); font-size: .76rem; font-variant-numeric: tabular-nums; }
 .lyrics-mini-progress input[type="range"] {
     --progress: 0%;
@@ -1496,6 +1498,12 @@ body .desc-container {
 .lyrics-mini-progress input[type="range"]:hover::-webkit-slider-thumb,
 .lyrics-mini-progress input[type="range"]:focus-visible::-webkit-slider-thumb { transform: scale(1.2); box-shadow: 0 0 0 5px rgba(255,255,255,.12); }
 .lyrics-mini-progress input[type="range"]::-moz-range-thumb { width: 17px; height: 17px; border: 0; border-radius: 50%; background: #f4f4f4; }
+.lyrics-compact-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 18px; }
+.lyrics-compact-controls button { border: 0; background: transparent; color: rgba(255,255,255,.82); min-width: 28px; min-height: 28px; cursor: pointer; font: 600 .9rem/1 inherit; }
+.lyrics-compact-controls button:hover, .lyrics-compact-controls button.active { color: #fff; transform: scale(1.08); }
+.lyrics-compact-controls .lyrics-play-btn { width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #050505; font-size: 1rem; }
+.lyrics-compact-controls .lyrics-play-btn:hover { background: #fff; transform: scale(1.05); }
+.lyrics-output-row { display: flex; justify-content: space-between; gap: 12px; padding-top: 18px; color: rgba(255,255,255,.56); font-size: .72rem; }
 .lyrics-reader { min-width: 0; max-height: min(68vh, 640px); overflow: hidden; }
 
 @keyframes lyricsVinylSpin { to { transform: rotate(360deg); } }

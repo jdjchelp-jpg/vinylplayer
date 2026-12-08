@@ -84,6 +84,12 @@ export class VinylPlayer {
             lyricsProgress: document.getElementById('lyricsProgress'),
             lyricsCurrentTime: document.getElementById('lyricsCurrentTime'),
             lyricsDuration: document.getElementById('lyricsDuration'),
+            lyricsLikeBtn: document.getElementById('lyricsLikeBtn'),
+            lyricsShuffleBtn: document.getElementById('lyricsShuffleBtn'),
+            lyricsPrevBtn: document.getElementById('lyricsPrevBtn'),
+            lyricsPlayBtn: document.getElementById('lyricsPlayBtn'),
+            lyricsNextBtn: document.getElementById('lyricsNextBtn'),
+            lyricsRepeatBtn: document.getElementById('lyricsRepeatBtn'),
             lyricsCloseBtn: document.getElementById('lyricsCloseBtn'),
             lyricsFullscreenBtn: document.getElementById('lyricsFullscreenBtn'),
             languageSelect: document.getElementById('languageSelect'),
@@ -440,6 +446,22 @@ export class VinylPlayer {
             const value = Number(event.target.value);
             event.target.style.setProperty('--progress', `${value}%`);
             if (media?.duration) media.currentTime = (value / 100) * media.duration;
+        });
+        this.elements.lyricsPrevBtn?.addEventListener('click', () => this.playPrevious());
+        this.elements.lyricsNextBtn?.addEventListener('click', () => this.playNext());
+        this.elements.lyricsPlayBtn?.addEventListener('click', () => this.togglePlay());
+        this.elements.lyricsLikeBtn?.addEventListener('click', () => {
+            const track = this.playlistManager.getCurrentTrack();
+            if (!track) return;
+            track.favorite = !track.favorite;
+            this.elements.lyricsLikeBtn.textContent = track.favorite ? '♥' : '♡';
+            this.elements.lyricsLikeBtn.classList.toggle('active', track.favorite);
+        });
+        this.elements.lyricsRepeatBtn?.addEventListener('click', () => {
+            this.loopMode = this.loopMode === 'track' ? 'off' : 'track';
+            localStorage.setItem('loopMode', this.loopMode);
+            this.elements.lyricsRepeatBtn.classList.toggle('active', this.loopMode === 'track');
+            if (this.elements.loopModeSelect) this.elements.loopModeSelect.value = this.loopMode;
         });
         this.elements.lyricsFullscreenBtn?.addEventListener('click', () => {
             const modal = this.elements.lyricsModal;
@@ -1337,6 +1359,7 @@ export class VinylPlayer {
             this.elements.vinylCover.classList.add('playing');
         }
         this.elements.lyricsVinyl?.classList.add('playing');
+        if (this.elements.lyricsPlayBtn) this.elements.lyricsPlayBtn.textContent = 'Ⅱ';
     }
 
     stopRotation() {
@@ -1344,6 +1367,7 @@ export class VinylPlayer {
             this.elements.vinylCover.classList.remove('playing');
         }
         this.elements.lyricsVinyl?.classList.remove('playing');
+        if (this.elements.lyricsPlayBtn) this.elements.lyricsPlayBtn.textContent = '▶';
     }
 
     moveToneArmToRecord() {

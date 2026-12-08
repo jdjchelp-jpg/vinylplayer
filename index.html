@@ -322,7 +322,16 @@
                     <div id="lyricsVinyl" class="lyrics-vinyl" aria-hidden="true"></div>
                     <h3 id="lyricsTrackTitle">Unknown Title</h3>
                     <p id="lyricsTrackArtist">Local File</p>
+                    <button id="lyricsLikeBtn" class="lyrics-like-btn" type="button" aria-label="Favorite">♡</button>
                     <div class="lyrics-mini-progress"><span id="lyricsCurrentTime">0:00</span><input id="lyricsProgress" type="range" min="0" max="100" value="0" aria-label="Lyrics progress"><span id="lyricsDuration">0:00</span></div>
+                    <div class="lyrics-compact-controls">
+                        <button id="lyricsShuffleBtn" type="button" aria-label="Shuffle">⤨</button>
+                        <button id="lyricsPrevBtn" type="button" aria-label="Previous">|◀</button>
+                        <button id="lyricsPlayBtn" class="lyrics-play-btn" type="button" aria-label="Play or pause">▶</button>
+                        <button id="lyricsNextBtn" type="button" aria-label="Next">▶|</button>
+                        <button id="lyricsRepeatBtn" type="button" aria-label="Repeat">↻</button>
+                    </div>
+                    <div class="lyrics-output-row"><span>♧ Audio output</span><span>☷ Queue</span></div>
                 </aside>
                 <section class="lyrics-reader">
                     <div id="lyricsContent" class="lyrics-content"></div>
