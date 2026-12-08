@@ -1318,8 +1318,18 @@ body .desc-container {
 
 
 /* Lyrics Modal */
+#lyricsModal .modal-content {
+    width: min(1180px, calc(100vw - 48px));
+    max-width: 1180px;
+    min-height: min(78vh, 760px);
+    background: rgba(5, 7, 13, .9);
+    backdrop-filter: blur(28px) saturate(130%);
+}
+
+#lyricsModal h2 { text-align: left; }
+
 .lyrics-content {
-    max-height: 300px;
+    max-height: min(68vh, 640px);
     overflow-y: auto;
     white-space: pre-wrap;
     text-align: center;
@@ -1344,10 +1354,20 @@ body .desc-container {
 
 #amLyrics {
     display: block;
-    min-height: 260px;
+    min-height: min(68vh, 640px);
+    width: 100%;
     --am-lyrics-highlight-color: #73d2ff;
     --am-lyrics-highlight-surface: rgba(115, 210, 255, .14);
 }
+
+.lyrics-credit {
+    margin: 8px 0 0;
+    color: var(--clr-text-muted);
+    font-size: .78rem;
+    text-align: left;
+}
+
+.lyrics-credit a { color: #73d2ff; }
 
 /* Language Select */
 #languageSelect {

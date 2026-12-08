@@ -1408,6 +1408,10 @@ export class VinylPlayer {
                         }
                     }
 
+                    if (!track.lyricsText && !tags.lyrics) {
+                        this.loadLrcRedLyrics(this.elements.textTitle.textContent, this.elements.textAuthor.textContent, track);
+                    }
+
                     // ponytail: update media session with extracted tags
                     this.updateMediaSession({
                         title: this.elements.textTitle.textContent,
@@ -1441,6 +1445,31 @@ export class VinylPlayer {
             if (row.trim() && !/^\d+$/.test(row.trim()) && !/^WEBVTT|^\[.*:.*\]/i.test(row.trim())) lines.push({ time: null, text: row.trim() });
         });
         return lines.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
+    }
+
+    async loadLrcRedLyrics(title, artist, track) {
+        if (!title || title === 'Unknown Title' || !customElements.get('am-lyrics')) return;
+        const clientId = 'BluePeak Vinyl Player/1.0 (https://bluepeakvinylplayer.vercel.app/; contact@bluepeakvinylplayer.vercel.app)';
+        const headers = { 'X-Client-ID': clientId, Accept: 'application/json' };
+        try {
+            const query = encodeURIComponent(`${title} ${artist === 'Local File' ? '' : artist}`.trim());
+            const search = await fetch(`https://lrc.red/search.json?q=${query}&in=lyrics`, { headers });
+            if (!search.ok) return;
+            const result = await search.json();
+            const hit = result.hits?.[0];
+            if (!hit?.isrc || this.playlistManager.getCurrentTrack() !== track) return;
+            const lyrics = await fetch(`https://lrc.red/s/${encodeURIComponent(hit.isrc)}.ttml`, { headers: { 'X-Client-ID': clientId, Accept: 'application/ttml+xml,text/plain' } });
+            if (!lyrics.ok) return;
+            const ttml = await lyrics.text();
+            if (ttml && this.playlistManager.getCurrentTrack() === track) {
+                this.elements.amLyrics.ttml = ttml;
+                this.elements.amLyrics.style.display = 'block';
+                this.elements.lyricsContent.style.display = 'none';
+                this.elements.lyricsToggle.style.display = 'block';
+            }
+        } catch (error) {
+            console.warn('LRC.RED lyrics lookup failed:', error);
+        }
     }
 
     applyLyrics(text) {
