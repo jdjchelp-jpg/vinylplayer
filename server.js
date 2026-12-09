@@ -96,6 +96,32 @@ const server = http.createServer((req, res) => {
             return send(res, 404, 'Not found');
         }
         res.setHeader('Content-Type', MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream');
+        res.setHeader('Accept-Ranges', 'bytes');
+
+        // Range support so browsers can seek media (chapter jumps, ±30s, scrubbing).
+        const rangeMatch = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if (rangeMatch) {
+            let start = rangeMatch[1] ? parseInt(rangeMatch[1], 10) : 0;
+            let end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : stat.size - 1;
+            if (!rangeMatch[1] && rangeMatch[2]) {
+                start = Math.max(0, stat.size - parseInt(rangeMatch[2], 10));
+                end = stat.size - 1;
+            }
+            if (rangeMatch[1] && rangeMatch[2] && start > end) {
+                res.setHeader('Content-Range', `bytes */${stat.size}`);
+                return send(res, 416, 'Range Not Satisfiable');
+            }
+            start = Math.min(start, stat.size - 1);
+            end = Math.min(end, stat.size - 1);
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+            res.setHeader('Content-Length', end - start + 1);
+            res.statusCode = 206;
+            if (req.method === 'HEAD') return res.end();
+            const stream = fs.createReadStream(filePath, { start, end });
+            stream.on('error', () => send(res, 500, 'Internal error'));
+            return stream.pipe(res);
+        }
+
         res.setHeader('Content-Length', stat.size);
         if (req.method === 'HEAD') return res.end();
         const stream = fs.createReadStream(filePath);

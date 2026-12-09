@@ -35,6 +35,15 @@ export class VinylPlayer {
         this.isPlaying = false;
         this.isDragging = false;
         this.volume = 100;
+        this.previousVolume = 100;
+        this.shuffleMode = false;
+        this._sleepPresetIndex = 0;
+        this._sleepTimer = null;
+        this._sleepAtEnd = false;
+        this._sleepAtChapterEnd = false;
+        this.lyricsAutoScroll = true;
+        this._lrcRedCache = new Map(); // title|artist -> TTML already found on lrc.red
+        this._lrcRedInflight = new Map(); // title|artist -> pending lookup promise
         this.currentLang = 'en';
         this.localAudio = new Audio();
         this.localVideo = document.getElementById('localVideo');
@@ -84,12 +93,39 @@ export class VinylPlayer {
             lyricsProgress: document.getElementById('lyricsProgress'),
             lyricsCurrentTime: document.getElementById('lyricsCurrentTime'),
             lyricsDuration: document.getElementById('lyricsDuration'),
-            lyricsLikeBtn: document.getElementById('lyricsLikeBtn'),
             lyricsShuffleBtn: document.getElementById('lyricsShuffleBtn'),
             lyricsPrevBtn: document.getElementById('lyricsPrevBtn'),
             lyricsPlayBtn: document.getElementById('lyricsPlayBtn'),
             lyricsNextBtn: document.getElementById('lyricsNextBtn'),
             lyricsRepeatBtn: document.getElementById('lyricsRepeatBtn'),
+            lyricsQualityBadge: document.getElementById('lyricsQualityBadge'),
+            lyricsUpNext: document.getElementById('lyricsUpNext'),
+            lyricsEmpty: document.getElementById('lyricsEmpty'),
+            lyricsVolume: document.getElementById('lyricsVolume'),
+            lyricsVolumeBtn: document.getElementById('lyricsVolumeBtn'),
+            lyricsMuteBtn: document.getElementById('lyricsMuteBtn'),
+            lyricsImmersiveBtn: document.getElementById('lyricsImmersiveBtn'),
+            lyricsTabPlayer: document.getElementById('lyricsTabPlayer'),
+            lyricsTabLyrics: document.getElementById('lyricsTabLyrics'),
+            chaptersModal: document.getElementById('chaptersModal'),
+            chaptersCloseBtn: document.getElementById('chaptersCloseBtn'),
+            chaptersImmersiveBtn: document.getElementById('chaptersImmersiveBtn'),
+            chaptersTabPlayer: document.getElementById('chaptersTabPlayer'),
+            chaptersTabChapters: document.getElementById('chaptersTabChapters'),
+            chaptersVinyl: document.getElementById('chaptersVinyl'),
+            chaptersTrackTitle: document.getElementById('chaptersTrackTitle'),
+            chaptersTrackArtist: document.getElementById('chaptersTrackArtist'),
+            chaptersQualityBadge: document.getElementById('chaptersQualityBadge'),
+            chaptersUpNext: document.getElementById('chaptersUpNext'),
+            chaptersCurrentTime: document.getElementById('chaptersCurrentTime'),
+            chaptersDuration: document.getElementById('chaptersDuration'),
+            chaptersProgress: document.getElementById('chaptersProgress'),
+            chaptersVolume: document.getElementById('chaptersVolume'),
+            chaptersVolumeBtn: document.getElementById('chaptersVolumeBtn'),
+            chaptersPlayBtn: document.getElementById('chaptersPlayBtn'),
+            chaptersPrevBtn: document.getElementById('chaptersPrevBtn'),
+            chaptersNextBtn: document.getElementById('chaptersNextBtn'),
+            chaptersCount: document.getElementById('chaptersCount'),
             lyricsCloseBtn: document.getElementById('lyricsCloseBtn'),
             lyricsFullscreenBtn: document.getElementById('lyricsFullscreenBtn'),
             languageSelect: document.getElementById('languageSelect'),
@@ -97,7 +133,7 @@ export class VinylPlayer {
             showChaptersToggle: document.getElementById('showChaptersToggle'),
             showHolidayToggle: document.getElementById('showHolidayToggle'),
             chapterMenu: document.getElementById('chapterMenu'),
-            chapterList: document.getElementById('chapterList'),
+            chapterList: document.getElementById('chaptersList'),
             chapterCloseBtn: document.getElementById('chapterCloseBtn'),
             descToggle: document.querySelector('.desc-toggle'),
             installBtn: document.getElementById('installBtn'),
@@ -272,6 +308,9 @@ export class VinylPlayer {
         // Ensure vinyl is initially stationary and tonearm is off
         this.stopRotation();
         this.moveToneArmOffRecord();
+        this.syncLyricsEmptyState();
+        this._syncSpeedButtons(this.localAudio.playbackRate || 1);
+        this._syncSleepButtons();
 
         // PWA Install Prompt
         window.addEventListener('beforeinstallprompt', (e) => {
@@ -368,10 +407,27 @@ export class VinylPlayer {
     }
 
     onLocalEnded() {
+        if (this._sleepAtEnd) {
+            this._sleepAtEnd = false;
+            this._sleepAtChapterEnd = false;
+            this._sleepPresetIndex = 0;
+            this._syncSleepButtons();
+            this.isPlaying = false;
+            this.stopRotation();
+            this.updatePlayButtonIcon(false);
+            return;
+        }
         if (this.loopMode === 'track') {
             const media = this.isVideo ? this.localVideo : this.localAudio;
             media.currentTime = 0;
             media.play().catch(() => {});
+            return;
+        }
+        // Repeat all wraps the playlist; repeat off stops at the last track.
+        if (this.loopMode !== 'all' && !this.playlistManager.hasNextTrack()) {
+            this.isPlaying = false;
+            this.stopRotation();
+            this.updatePlayButtonIcon(false);
             return;
         }
         this.isPlaying = false;
@@ -398,6 +454,24 @@ export class VinylPlayer {
             this.elements.lyricsProgress.value = progress;
             this.elements.lyricsProgress.style.setProperty('--progress', `${progress}%`);
         }
+        if (this.elements.chaptersCurrentTime) this.elements.chaptersCurrentTime.textContent = this.formatHMS(current);
+        if (this.elements.chaptersDuration) this.elements.chaptersDuration.textContent = this.formatHMS(media.duration || 0);
+        if (this._sleepAtChapterEnd && this.chapters.length) {
+            let sleepIndex = -1;
+            for (let i = this.chapters.length - 1; i >= 0; i--) {
+                if (current >= Number(this.chapters[i].startSeconds || 0)) { sleepIndex = i; break; }
+            }
+            if (sleepIndex >= 0) {
+                const chapterEnd = this.chapters[sleepIndex + 1]?.startSeconds ?? total;
+                if (Number.isFinite(chapterEnd) && current >= chapterEnd - 0.08) {
+                    this._sleepAtChapterEnd = false;
+                    this._sleepPresetIndex = 0;
+                    this._syncSleepButtons();
+                    this.pause();
+                    return;
+                }
+            }
+        }
         if (this.loopMode === 'chapter' && this.chapters.length) {
             let index = -1;
             for (let i = this.chapters.length - 1; i >= 0; i--) {
@@ -414,6 +488,7 @@ export class VinylPlayer {
         }
 
         this.syncActiveChapter(current);
+        if (this.elements.chaptersModal?.style.display === 'flex') this.syncChaptersPanel();
         this.syncLyrics(current);
         if (this.elements.amLyrics) {
             this.elements.amLyrics.currentTime = current * 1000;
@@ -430,7 +505,14 @@ export class VinylPlayer {
         if (index === this.currentChapterIndex && this.elements.chapterList?.children?.[index]?.classList.contains('active')) return;
         this.currentChapterIndex = index;
         this.updateChapterPill(this.chapters[index].title || `Chapter ${index + 1}`);
-        this.elements.chapterList?.querySelectorAll('.chapter-item').forEach((item, i) => item.classList.toggle('active', i === index));
+        this.elements.chapterList?.querySelectorAll('.chapter-item').forEach((item, i) => {
+            item.classList.toggle('active', i === index);
+            const marker = item.querySelector('.chapter-marker');
+            if (marker) marker.textContent = i === index ? '▶' : String(i + 1);
+        });
+        if (this.elements.chaptersModal?.style.display === 'flex') {
+            this.elements.chapterList?.children?.[index]?.scrollIntoView({ block: 'nearest' });
+        }
     }
 
     onLocalLoadedMetadata() {
@@ -438,30 +520,53 @@ export class VinylPlayer {
         if (this.elements.duration) {
             this.elements.duration.textContent = this.formatTime(media.duration);
         }
+        if (this.elements.chaptersModal?.style.display === 'flex') this.renderChapters();
     }
 
     setupEventListeners() {
-        this.elements.lyricsProgress?.addEventListener('input', (event) => {
+        document.querySelectorAll('.js-seek-input').forEach(input => input.addEventListener('input', (event) => {
             const media = this.isVideo ? this.localVideo : this.localAudio;
             const value = Number(event.target.value);
             event.target.style.setProperty('--progress', `${value}%`);
             if (media?.duration) media.currentTime = (value / 100) * media.duration;
-        });
+        }));
         this.elements.lyricsPrevBtn?.addEventListener('click', () => this.playPrevious());
         this.elements.lyricsNextBtn?.addEventListener('click', () => this.playNext());
         this.elements.lyricsPlayBtn?.addEventListener('click', () => this.togglePlay());
-        this.elements.lyricsLikeBtn?.addEventListener('click', () => {
-            const track = this.playlistManager.getCurrentTrack();
-            if (!track) return;
-            track.favorite = !track.favorite;
-            this.elements.lyricsLikeBtn.textContent = track.favorite ? '♥' : '♡';
-            this.elements.lyricsLikeBtn.classList.toggle('active', track.favorite);
+        this.elements.chaptersPrevBtn?.addEventListener('click', () => this.playPrevious());
+        this.elements.chaptersNextBtn?.addEventListener('click', () => this.playNext());
+        this.elements.chaptersPlayBtn?.addEventListener('click', () => this.togglePlay());
+        document.querySelectorAll('.lyrics-repeat-btn').forEach(btn => btn.addEventListener('click', () => this.cycleRepeat()));
+        document.querySelectorAll('.lyrics-shuffle-btn').forEach(btn => btn.addEventListener('click', () => {
+            this.shuffleMode = !this.shuffleMode;
+            document.querySelectorAll('.lyrics-shuffle-btn').forEach(b => b.classList.toggle('active', this.shuffleMode));
+        }));
+        this.elements.lyricsVolume?.addEventListener('input', (event) => this.setVolume(Number(event.target.value)));
+        this.elements.chaptersVolume?.addEventListener('input', (event) => this.setVolume(Number(event.target.value)));
+        this.elements.lyricsVolumeBtn?.addEventListener('click', () => this.toggleMute());
+        this.elements.chaptersVolumeBtn?.addEventListener('click', () => this.toggleMute());
+        this.elements.lyricsMuteBtn?.addEventListener('click', () => this.toggleMute());
+        document.querySelectorAll('.js-mute-btn').forEach(btn => btn.addEventListener('click', () => this.toggleMute()));
+        this.elements.lyricsTabPlayer?.addEventListener('click', () => this.setLyricsMobileTab('player'));
+        this.elements.lyricsTabLyrics?.addEventListener('click', () => this.setLyricsMobileTab('lyrics'));
+        document.querySelectorAll('[data-seek]').forEach(btn => btn.addEventListener('click', () => this.seekBy(Number(btn.dataset.seek))));
+        document.querySelectorAll('.lyrics-speed-btn').forEach(btn => btn.addEventListener('click', () => this.cycleSpeed()));
+        document.querySelectorAll('.lyrics-sleep-btn').forEach(btn => btn.addEventListener('click', () => this.cycleSleepTimer()));
+        this.elements.chaptersTabPlayer?.addEventListener('click', () => this.setChaptersMobileTab('player'));
+        this.elements.chaptersTabChapters?.addEventListener('click', () => this.setChaptersMobileTab('chapters'));
+        this.elements.chaptersCloseBtn?.addEventListener('click', () => {
+            if (this.elements.chaptersModal) this.elements.chaptersModal.style.display = 'none';
+            this.elements.chaptersModal?.classList.remove('lyrics-immersive');
+            this.elements.chaptersImmersiveBtn?.setAttribute('aria-pressed', 'false');
+            this.setChaptersMobileTab('player');
         });
-        this.elements.lyricsRepeatBtn?.addEventListener('click', () => {
-            this.loopMode = this.loopMode === 'track' ? 'off' : 'track';
-            localStorage.setItem('loopMode', this.loopMode);
-            this.elements.lyricsRepeatBtn.classList.toggle('active', this.loopMode === 'track');
-            if (this.elements.loopModeSelect) this.elements.loopModeSelect.value = this.loopMode;
+        this.elements.chaptersImmersiveBtn?.addEventListener('click', () => {
+            const immersive = this.elements.chaptersModal.classList.toggle('lyrics-immersive');
+            this.elements.chaptersImmersiveBtn.setAttribute('aria-pressed', String(immersive));
+        });
+        this.elements.lyricsImmersiveBtn?.addEventListener('click', () => {
+            const immersive = this.elements.lyricsModal.classList.toggle('lyrics-immersive');
+            this.elements.lyricsImmersiveBtn.setAttribute('aria-pressed', String(immersive));
         });
         this.elements.lyricsFullscreenBtn?.addEventListener('click', () => {
             const modal = this.elements.lyricsModal;
@@ -504,6 +609,9 @@ export class VinylPlayer {
         if (this.elements.lyricsCloseBtn) {
             this.elements.lyricsCloseBtn.addEventListener('click', () => {
                 this.elements.lyricsModal.classList.remove('lyrics-fullscreen');
+                this.elements.lyricsModal.classList.remove('lyrics-immersive');
+                this.elements.lyricsImmersiveBtn?.setAttribute('aria-pressed', 'false');
+                this.setLyricsMobileTab('player');
                 if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
                 this.elements.lyricsModal.style.display = 'none';
             });
@@ -596,10 +704,12 @@ export class VinylPlayer {
         }
         this.elements.uiScaleSelect?.addEventListener('change', (event) => this.applyUiScale(event.target.value));
         this.loopMode = localStorage.getItem('loopMode') || 'off';
+        this.syncRepeatButton();
         if (this.elements.loopModeSelect) this.elements.loopModeSelect.value = this.loopMode;
         this.elements.loopModeSelect?.addEventListener('change', (event) => {
             this.loopMode = event.target.value;
             localStorage.setItem('loopMode', this.loopMode);
+            this.syncRepeatButton();
         });
 
         // Settings Toggles
@@ -1268,6 +1378,11 @@ export class VinylPlayer {
     // Extracted chapter logic
     loadChapters(track) {
         this.chapters = [];
+        // FFmpeg extraction can take a long time on large files: say so up front
+        // (persistent loading row in the chapters panel + a toast), not silence.
+        this._chaptersLoading = !!track.file;
+        this.renderChapters();
+        this.updateLyricsNavVisibility(track);
         this.updateChapterPill(null);
         if (track.file) {
             // Cache extraction per file so replays / re-selecting the same
@@ -1278,6 +1393,7 @@ export class VinylPlayer {
             if (!promise) {
                 promise = this.extractChapters(track.file);
                 this._chapterExtractionCache.set(key, promise);
+                this.showNotification('Finding chapters… this may take a while for large files.', 'success');
             }
             promise
                 .then(chapters => {
@@ -1285,6 +1401,7 @@ export class VinylPlayer {
                     if (chapters.length <= 1) {
                         console.log(`Ignoring single auto-generated chapter`);
                         this.chapters = [];
+                        this.renderChapters();
                         return;
                     }
                     this.chapters = chapters;
@@ -1294,8 +1411,14 @@ export class VinylPlayer {
                         this.currentChapterIndex = 0;
                         this.updateChapterPill(this.chapters[0].title || 'Chapter 1');
                     }
+                    this.renderChapters();
                 })
-                .catch(err => console.error(err));
+                .catch(err => console.error(err))
+                .finally(() => {
+                    this._chaptersLoading = false;
+                    this.renderChapters();
+                    this.updateLyricsNavVisibility(this.playlistManager.getCurrentTrack());
+                });
         }
     }
 
@@ -1323,6 +1446,17 @@ export class VinylPlayer {
     }
 
     playNext() {
+        const queue = this.playlistManager.playlist;
+        if (this.shuffleMode && queue.length > 1) {
+            let index = this.playlistManager.currentTrackIndex;
+            while (index === this.playlistManager.currentTrackIndex) {
+                index = Math.floor(Math.random() * queue.length);
+            }
+            this.playlistManager.currentTrackIndex = index;
+            const shuffled = this.playlistManager.getCurrentTrack();
+            if (shuffled) this.playTrack(shuffled);
+            return;
+        }
         const nextTrack = this.playlistManager.nextTrack();
         if (nextTrack) {
             this.playTrack(nextTrack);
@@ -1339,9 +1473,25 @@ export class VinylPlayer {
     setVolume(vol) {
         this.volume = vol;
         this.elements.volumeSlider?.style.setProperty('--volume', `${vol}%`);
+        if (this.elements.volumeSlider) this.elements.volumeSlider.value = vol;
+        if (this.elements.lyricsVolume) {
+            this.elements.lyricsVolume.value = vol;
+            this.elements.lyricsVolume.style.setProperty('--volume', `${vol}%`);
+        }
+        this.elements.lyricsModal?.classList.toggle('is-muted', vol === 0);
+        this.syncChaptersPanel();
         this.localAudio.volume = vol / 100;
         this.localVideo.volume = vol / 100;
         if (this.isYouTube) this.youtubePlayer?.command('setVolume', [vol]);
+    }
+
+    toggleMute() {
+        if (this.volume > 0) {
+            this.previousVolume = this.volume;
+            this.setVolume(0);
+        } else {
+            this.setVolume(this.previousVolume || 100);
+        }
     }
 
     setPlaybackSpeed(speed, silent = false) {
@@ -1351,7 +1501,114 @@ export class VinylPlayer {
         // Apply to local video
         this.localVideo.playbackRate = speed;
         if (this.isYouTube) this.youtubePlayer?.command('setPlaybackRate', [speed]);
+        this._syncSpeedButtons(speed);
         if (!silent) this.showNotification(`Playback speed: ${speed}x`, 'success');
+    }
+
+    _syncSpeedButtons(speed) {
+        const label = `${speed % 1 === 0 ? speed.toFixed(1) : speed}x`;
+        document.querySelectorAll('.lyrics-speed-btn').forEach(btn => { btn.textContent = label; });
+        const select = document.getElementById('speedSelect');
+        if (select) select.value = String(speed);
+    }
+
+    cycleSpeed() {
+        const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+        const media = this.isVideo ? this.localVideo : this.localAudio;
+        const current = Number(media?.playbackRate) || 1;
+        const index = speeds.indexOf(current);
+        const next = speeds[(index + 1) % speeds.length];
+        this.setPlaybackSpeed(next, true);
+    }
+
+    seekBy(seconds) {
+        if (this.isYouTube) return;
+        const media = this.isVideo ? this.localVideo : this.localAudio;
+        if (!media || !Number.isFinite(media.duration)) return;
+        media.currentTime = Math.min(media.duration, Math.max(0, media.currentTime + seconds));
+    }
+
+    cycleSleepTimer() {
+        const presets = [0, 5, 10, 15, 30, 45, 60, 'end', 'chapter'];
+        this._sleepPresetIndex = ((this._sleepPresetIndex || 0) + 1) % presets.length;
+        const preset = presets[this._sleepPresetIndex];
+        if (this._sleepTimer) { clearTimeout(this._sleepTimer); this._sleepTimer = null; }
+        this._sleepAtEnd = preset === 'end';
+        this._sleepAtChapterEnd = preset === 'chapter';
+        if (typeof preset === 'number' && preset > 0) {
+            this._sleepTimer = setTimeout(() => {
+                this._sleepTimer = null;
+                this._sleepPresetIndex = 0;
+                this._sleepAtEnd = false;
+                this._sleepAtChapterEnd = false;
+                this._syncSleepButtons();
+                this.pause();
+            }, preset * 60 * 1000);
+        }
+        this._syncSleepButtons();
+    }
+
+    _syncSleepButtons() {
+        const presets = [0, 5, 10, 15, 30, 45, 60, 'end', 'chapter'];
+        const preset = presets[this._sleepPresetIndex || 0];
+        const label = preset === 'end' ? 'End' : preset === 'chapter' ? 'Ch. end' : preset ? `${preset}m` : '';
+        const text = preset ? `Sleep timer: ${preset === 'end' ? 'end of track' : preset === 'chapter' ? 'end of chapter' : preset + ' minutes'}` : 'Sleep timer: off';
+        document.querySelectorAll('.lyrics-sleep-btn').forEach(btn => {
+            btn.classList.toggle('active', !!preset);
+            btn.title = text;
+            btn.setAttribute('aria-label', text);
+            const span = btn.querySelector('.sleep-label');
+            if (span) span.textContent = label;
+        });
+    }
+
+    cycleRepeat() {
+        // Cycle: off -> repeat all (bold) -> repeat one (bold + "1") -> off
+        const modes = ['off', 'all', 'track'];
+        const index = modes.indexOf(this.loopMode);
+        this.loopMode = index >= 0 ? modes[(index + 1) % modes.length] : 'all';
+        localStorage.setItem('loopMode', this.loopMode);
+        this.syncRepeatButton();
+        if (this.elements.loopModeSelect) this.elements.loopModeSelect.value = this.loopMode;
+    }
+
+    setChaptersMobileTab(tab) {
+        const chapters = tab === 'chapters';
+        this.elements.chaptersModal?.classList.toggle('lyrics-mobile-lyrics', chapters);
+        this.elements.chaptersTabPlayer?.classList.toggle('is-active', !chapters);
+        this.elements.chaptersTabChapters?.classList.toggle('is-active', chapters);
+        this.elements.chaptersTabPlayer?.setAttribute('aria-selected', String(!chapters));
+        this.elements.chaptersTabChapters?.setAttribute('aria-selected', String(chapters));
+    }
+
+    syncChaptersPanel() {
+        const e = this.elements;
+        if (!e.chaptersModal || !e.lyricsTrackTitle) return;
+        const copyText = (from, to) => { if (from && to && to.textContent !== from.textContent) to.textContent = from.textContent; };
+        copyText(e.lyricsTrackTitle, e.chaptersTrackTitle);
+        copyText(e.lyricsTrackArtist, e.chaptersTrackArtist);
+        const nextChapter = this.chapters?.[this.currentChapterIndex + 1];
+        if (e.chaptersUpNext) {
+            e.chaptersUpNext.textContent = nextChapter ? (nextChapter.title || `Chapter ${this.currentChapterIndex + 2}`) : 'No song';
+        }
+        if (e.lyricsQualityBadge && e.chaptersQualityBadge) {
+            e.chaptersQualityBadge.textContent = e.lyricsQualityBadge.textContent;
+            e.chaptersQualityBadge.style.display = e.lyricsQualityBadge.style.display;
+        }
+        if (e.lyricsProgress && e.chaptersProgress) {
+            e.chaptersProgress.value = e.lyricsProgress.value;
+            e.chaptersProgress.style.setProperty('--progress', e.lyricsProgress.style.getPropertyValue('--progress'));
+        }
+        if (e.lyricsVolume && e.chaptersVolume) {
+            e.chaptersVolume.value = e.lyricsVolume.value;
+            e.chaptersVolume.style.setProperty('--volume', e.lyricsVolume.style.getPropertyValue('--volume'));
+        }
+        if (e.lyricsVinyl && e.chaptersVinyl) {
+            e.chaptersVinyl.style.backgroundImage = e.lyricsVinyl.style.backgroundImage;
+            e.chaptersVinyl.classList.toggle('playing', e.lyricsVinyl.classList.contains('playing'));
+        }
+        e.chaptersPlayBtn?.classList.toggle('is-playing', !!e.lyricsPlayBtn?.classList.contains('is-playing'));
+        e.chaptersModal.classList.toggle('is-muted', !!e.lyricsModal?.classList.contains('is-muted'));
     }
 
     startRotation() {
@@ -1359,7 +1616,8 @@ export class VinylPlayer {
             this.elements.vinylCover.classList.add('playing');
         }
         this.elements.lyricsVinyl?.classList.add('playing');
-        if (this.elements.lyricsPlayBtn) this.elements.lyricsPlayBtn.textContent = 'Ⅱ';
+        this.elements.lyricsPlayBtn?.classList.add('is-playing');
+        this.elements.chaptersPlayBtn?.classList.add('is-playing');
     }
 
     stopRotation() {
@@ -1367,7 +1625,8 @@ export class VinylPlayer {
             this.elements.vinylCover.classList.remove('playing');
         }
         this.elements.lyricsVinyl?.classList.remove('playing');
-        if (this.elements.lyricsPlayBtn) this.elements.lyricsPlayBtn.textContent = '▶';
+        this.elements.lyricsPlayBtn?.classList.remove('is-playing');
+        this.elements.chaptersPlayBtn?.classList.remove('is-playing');
     }
 
     moveToneArmToRecord() {
@@ -1388,6 +1647,11 @@ export class VinylPlayer {
     }
 
     updateTrackInfo(trackOrId) {
+        if (!trackOrId || typeof trackOrId !== 'object') {
+            this.resetLyricsNoSong();
+            return;
+        }
+        this.updateLyricsNavVisibility(trackOrId);
         // Clear lyrics by default
         this.elements.lyricsContent.textContent = translations[this.currentLang].noLyrics;
         this.elements.lyricsToggle.style.display = 'none';
@@ -1411,12 +1675,49 @@ export class VinylPlayer {
         this.elements.textTitle.textContent = track.title;
         if (this.elements.lyricsTrackTitle) this.elements.lyricsTrackTitle.textContent = track.title || 'Unknown Title';
         if (this.elements.lyricsTrackArtist) this.elements.lyricsTrackArtist.textContent = track.artist || 'Local File';
+
+        // Audio format badge (FLAC, MP3, …) from the file name or source URL.
+        const sourceName = String(track.file?.name || track.title || track.source || '');
+        const extMatch = sourceName.match(/\.([a-z0-9]{2,5})(?:[?#]|$)/i);
+        const ext = extMatch ? extMatch[1].toUpperCase() : '';
+        const quality = ['FLAC', 'MP3', 'M4A', 'AAC', 'WAV', 'OGG', 'OPUS', 'AIFF', 'ALAC'].includes(ext)
+            ? ext
+            : (track.youtubeUrl ? 'AAC' : '');
+        if (this.elements.lyricsQualityBadge) {
+            this.elements.lyricsQualityBadge.textContent = quality;
+            this.elements.lyricsQualityBadge.style.display = quality ? '' : 'none';
+        }
+
+        // Up next track in the queue.
+        if (this.elements.lyricsUpNext) {
+            const queue = this.playlistManager.playlist;
+            const next = queue[this.playlistManager.currentTrackIndex + 1];
+            this.elements.lyricsUpNext.textContent = next
+                ? `${next.title || 'Unknown'}${next.artist ? ` · ${next.artist}` : ''}`
+                : 'No song';
+        }
         if (this.elements.navPlayerBtn) this.elements.navPlayerBtn.textContent = track.title;
         this.elements.textAuthor.textContent = "Local File";
         if (this.elements.amLyrics) {
-            this.elements.amLyrics.setAttribute('song-title', track.title || '');
-            this.elements.amLyrics.setAttribute('song-artist', track.artist || '');
-            this.elements.amLyrics.setAttribute('query', `${track.title || ''} ${track.artist || ''}`.trim());
+            if (this.isM4bTrack(track)) {
+                // M4B audiobooks: never search for lyrics (component or lrc.red).
+                this.elements.amLyrics.removeAttribute('song-title');
+                this.elements.amLyrics.removeAttribute('song-artist');
+                this.elements.amLyrics.removeAttribute('query');
+            } else {
+                this.elements.amLyrics.setAttribute('song-title', track.title || '');
+                this.elements.amLyrics.setAttribute('song-artist', track.artist || '');
+                this.elements.amLyrics.setAttribute('query', `${track.title || ''} ${track.artist || ''}`.trim());
+            }
+            // Song already found on lrc.red earlier: reuse it instead of finding it again.
+            const cachedTtml = !this.isM4bTrack(track) && (track.amLyricsTtml || this._lrcRedCache.get(this.lrcRedKey(track.title, track.artist)));
+            if (cachedTtml) {
+                track.amLyricsTtml = cachedTtml;
+                this.elements.amLyrics.ttml = cachedTtml;
+                this.elements.amLyrics.style.display = 'block';
+                this.elements.lyricsContent.style.display = 'none';
+                this.elements.lyricsToggle.style.display = 'block';
+            }
         }
         // Use the grooved vinyl artwork for tracks without embedded cover art.
         // Embedded artwork below still replaces this fallback when available.
@@ -1484,6 +1785,8 @@ export class VinylPlayer {
                 onError: (error) => console.log('Error reading tags:', error)
             });
         }
+        this.syncLyricsEmptyState();
+        this.syncChaptersPanel();
     }
 
     parseLyrics(text) {
@@ -1509,28 +1812,69 @@ export class VinylPlayer {
         return lines.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
     }
 
+    isM4bTrack(track) {
+        if (!track) return false;
+        const name = String(track.file?.name || track.source || track.title || '');
+        return /\.m4b($|[?#])/i.test(name);
+    }
+
+    lrcRedKey(title, artist) {
+        const cleanArtist = (!artist || artist === 'Local File') ? '' : artist;
+        return `${String(title || '').trim().toLowerCase()}|${String(cleanArtist).trim().toLowerCase()}`;
+    }
+
     async loadLrcRedLyrics(title, artist, track) {
         if (!title || title === 'Unknown Title' || !customElements.get('am-lyrics')) return;
-        const clientId = 'BluePeak Vinyl Player/1.0 (https://bluepeakvinylplayer.vercel.app/; contact@bluepeakvinylplayer.vercel.app)';
-        const headers = { 'X-Client-ID': clientId, Accept: 'application/json' };
-        try {
-            const query = encodeURIComponent(`${title} ${artist === 'Local File' ? '' : artist}`.trim());
-            const search = await fetch(`https://lrc.red/search.json?q=${query}&in=lyrics`, { headers });
-            if (!search.ok) return;
-            const result = await search.json();
-            const hit = result.hits?.[0];
-            if (!hit?.isrc || this.playlistManager.getCurrentTrack() !== track) return;
-            const lyrics = await fetch(`https://lrc.red/s/${encodeURIComponent(hit.isrc)}.ttml`, { headers: { 'X-Client-ID': clientId, Accept: 'application/ttml+xml,text/plain' } });
-            if (!lyrics.ok) return;
-            const ttml = await lyrics.text();
-            if (ttml && this.playlistManager.getCurrentTrack() === track) {
-                this.elements.amLyrics.ttml = ttml;
+        if (this.isM4bTrack(track)) return; // M4B audiobooks: no lyrics lookup.
+        const key = this.lrcRedKey(title, artist);
+
+        // Already found for this song (e.g. repeat-one replaying it): reuse, no new search.
+        const cached = (track && track.amLyricsTtml) || this._lrcRedCache.get(key);
+        if (cached) {
+            if (track) track.amLyricsTtml = cached;
+            if (this.playlistManager.getCurrentTrack() === track) {
+                this.elements.amLyrics.ttml = cached;
                 this.elements.amLyrics.style.display = 'block';
                 this.elements.lyricsContent.style.display = 'none';
                 this.elements.lyricsToggle.style.display = 'block';
             }
-        } catch (error) {
-            console.warn('LRC.RED lyrics lookup failed:', error);
+            return;
+        }
+        // Same lookup already running: don't start a second one.
+        if (this._lrcRedInflight.has(key)) return this._lrcRedInflight.get(key);
+
+        const clientId = 'BluePeak Vinyl Player/1.0 (https://bluepeakvinylplayer.vercel.app/; contact@bluepeakvinylplayer.vercel.app)';
+        const headers = { 'X-Client-ID': clientId, Accept: 'application/json' };
+        const lookup = (async () => {
+            try {
+                const query = encodeURIComponent(`${title} ${artist === 'Local File' ? '' : artist}`.trim());
+                const search = await fetch(`https://lrc.red/search.json?q=${query}&in=lyrics`, { headers });
+                if (!search.ok) return;
+                const result = await search.json();
+                const hit = result.hits?.[0];
+                if (!hit?.isrc) return;
+                const lyrics = await fetch(`https://lrc.red/s/${encodeURIComponent(hit.isrc)}.ttml`, { headers: { 'X-Client-ID': clientId, Accept: 'application/ttml+xml,text/plain' } });
+                if (!lyrics.ok) return;
+                const ttml = await lyrics.text();
+                if (!ttml) return;
+                // Remember it so this song is never searched for again.
+                this._lrcRedCache.set(key, ttml);
+                if (track) track.amLyricsTtml = ttml;
+                if (this.playlistManager.getCurrentTrack() === track) {
+                    this.elements.amLyrics.ttml = ttml;
+                    this.elements.amLyrics.style.display = 'block';
+                    this.elements.lyricsContent.style.display = 'none';
+                    this.elements.lyricsToggle.style.display = 'block';
+                }
+            } catch (error) {
+                console.warn('LRC.RED lyrics lookup failed:', error);
+            }
+        })();
+        this._lrcRedInflight.set(key, lookup);
+        try {
+            await lookup;
+        } finally {
+            this._lrcRedInflight.delete(key);
         }
     }
 
@@ -1544,7 +1888,13 @@ export class VinylPlayer {
                 const begin = line.time.toFixed(3) + 's';
                 return `<p begin="${begin}" end="${end.toFixed(3)}s">${this._escHtml(line.text)}</p>`;
             }).join('');
-            this.elements.amLyrics.ttml = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${body}</div></body></tt>`;
+            const ttml = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${body}</div></body></tt>`;
+            this.elements.amLyrics.ttml = ttml;
+            const currentTrack = this.playlistManager.getCurrentTrack();
+            if (currentTrack) {
+                currentTrack.amLyricsTtml = ttml;
+                this._lrcRedCache.set(this.lrcRedKey(currentTrack.title, currentTrack.artist), ttml);
+            }
             this.elements.amLyrics.style.display = 'block';
             this.elements.lyricsContent.style.display = 'none';
         } else {
@@ -1555,6 +1905,7 @@ export class VinylPlayer {
         this.elements.lyricsToggle.style.display = 'block';
         const media = this.isVideo ? this.localVideo : this.localAudio;
         this.syncLyrics(media?.currentTime || 0);
+        this.syncLyricsEmptyState();
     }
 
     syncLyrics(currentTime) {
@@ -1567,7 +1918,66 @@ export class VinylPlayer {
             line.classList.toggle('active', index === active);
             line.style.setProperty('--lyric-distance', distance);
         });
-        if (active >= 0 && lines[active].scrollIntoView) lines[active].scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (this.lyricsAutoScroll !== false && active >= 0 && lines[active].scrollIntoView) lines[active].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+
+    syncRepeatButton() {
+        document.querySelectorAll('.lyrics-repeat-btn').forEach(btn => {
+            btn.classList.toggle('active', this.loopMode === 'all' || this.loopMode === 'track');
+            btn.classList.toggle('repeat-one', this.loopMode === 'track');
+            btn.setAttribute('aria-label', this.loopMode === 'track' ? 'Repeat one' : this.loopMode === 'all' ? 'Repeat all' : 'Repeat');
+        });
+    }
+
+    updateLyricsNavVisibility(track) {
+        const btn = this.elements.navLyricsBtn;
+        if (!btn) return;
+        // Audiobooks (M4B, or a track with chapters) have no lyrics use: drop the
+        // Lyrics entry from the top nav while one is loaded.
+        const audiobook = !!track && (this.isM4bTrack(track) || (this.chapters?.length > 0));
+        btn.style.display = audiobook ? 'none' : '';
+    }
+
+    resetLyricsNoSong() {
+        this.updateLyricsNavVisibility(null);
+        if (this.elements.lyricsTrackTitle) this.elements.lyricsTrackTitle.textContent = 'No Song Playing';
+        if (this.elements.lyricsTrackArtist) this.elements.lyricsTrackArtist.textContent = '';
+        if (this.elements.lyricsQualityBadge) {
+            this.elements.lyricsQualityBadge.textContent = '';
+            this.elements.lyricsQualityBadge.style.display = 'none';
+        }
+        if (this.elements.lyricsUpNext) this.elements.lyricsUpNext.textContent = 'No song';
+        if (this.elements.amLyrics) this.elements.amLyrics.ttml = '';
+        if (this.elements.lyricsContent) this.elements.lyricsContent.textContent = '';
+        this.syncLyricsEmptyState();
+    }
+
+    syncLyricsEmptyState() {
+        const empty = this.elements.lyricsEmpty;
+        if (!empty) return;
+        const am = this.elements.amLyrics;
+        const root = am?.shadowRoot;
+        let hasLines = !!root?.querySelector('.lyrics-line:not(.lyrics-footer)');
+        if (!hasLines && this.elements.lyricsContent?.querySelectorAll('.lyric-line').length) hasLines = true;
+        const noLyrics = !!root?.querySelector('.no-lyrics');
+        const show = !hasLines && (noLyrics || !root);
+        empty.hidden = !show;
+        if (show) empty.textContent = translations[this.currentLang].noLyrics;
+        if (am) am.style.visibility = show ? 'hidden' : '';
+        if (this.elements.lyricsContent) this.elements.lyricsContent.style.visibility = show ? 'hidden' : '';
+        if (root && !this._amLyricsObserver) {
+            this._amLyricsObserver = new MutationObserver(() => this.syncLyricsEmptyState());
+            this._amLyricsObserver.observe(root, { childList: true, subtree: true });
+        }
+    }
+
+    setLyricsMobileTab(tab) {
+        const lyrics = tab === 'lyrics';
+        this.elements.lyricsModal?.classList.toggle('lyrics-mobile-lyrics', lyrics);
+        this.elements.lyricsTabPlayer?.classList.toggle('is-active', !lyrics);
+        this.elements.lyricsTabLyrics?.classList.toggle('is-active', lyrics);
+        this.elements.lyricsTabPlayer?.setAttribute('aria-selected', String(!lyrics));
+        this.elements.lyricsTabLyrics?.setAttribute('aria-selected', String(lyrics));
     }
 
     updatePlayButtonIcon(isPlaying) {
@@ -1586,6 +1996,16 @@ export class VinylPlayer {
         const min = Math.floor(seconds / 60);
         const sec = Math.floor(seconds % 60);
         return `${min}:${sec < 10 ? '0' + sec : sec}`;
+    }
+
+    formatHMS(seconds) {
+        if (!seconds || !Number.isFinite(seconds) || seconds < 0) return '0:00:00';
+        const total = Math.floor(seconds);
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const secs = total % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${hours}:${pad(minutes)}:${pad(secs)}`;
     }
 
     downloadPlaylist() {
@@ -1779,12 +2199,11 @@ export class VinylPlayer {
     }
 
     toggleChapterMenu() {
-        if (this.elements.chapterMenu.style.display === 'flex') {
-            this.elements.chapterMenu.style.display = 'none';
-        } else {
-            this.renderChapters();
-            this.elements.chapterMenu.style.display = 'flex';
-        }
+        // Chapters are their own module forked from the lyrics module.
+        this.renderChapters();
+        this.syncChaptersPanel();
+        if (this.elements.chaptersModal) this.elements.chaptersModal.style.display = 'flex';
+        this.setChaptersMobileTab('player');
     }
 
     log(msg) {
@@ -2063,34 +2482,45 @@ export class VinylPlayer {
     }
 
     renderChapters() {
-        this.elements.chapterList.innerHTML = '';
+        const list = this.elements.chapterList;
+        if (!list) return;
+        list.innerHTML = '';
+        if (this._chaptersLoading) {
+            list.setAttribute('aria-busy', 'true');
+            if (this.elements.chaptersCount) this.elements.chaptersCount.textContent = 'Loading…';
+            list.innerHTML =
+                '<div class="chapter-item chapter-item-empty chapters-loading">' +
+                '<span class="chapters-spinner" aria-hidden="true"></span><span>Loading chapters…</span>' +
+                '<span class="chapter-empty-hint">Finding chapters with FFmpeg can take a while for large files. The list will appear here automatically.</span></div>';
+            return;
+        }
+        list.removeAttribute('aria-busy');
+        if (this.elements.chaptersCount) {
+            this.elements.chaptersCount.textContent = this.chapters.length ? `${this.chapters.length} chapters` : '';
+        }
         if (this.chapters.length === 0) {
-            this.elements.chapterList.innerHTML =
+            list.innerHTML =
                 '<div class="chapter-item chapter-item-empty"><span>No chapters found in this file</span>' +
                 '<span class="chapter-empty-hint">Load an audiobook (M4B/MP4) or MP3 with embedded chapter markers, and the list will appear here automatically.</span></div>';
-            const emptyCount = this.elements.chapterMenu?.querySelector('.chapter-count');
-            if (emptyCount) emptyCount.textContent = '';
             return;
         }
 
-        const chapterHeader = this.elements.chapterMenu?.querySelector('.chapter-header');
-        if (chapterHeader && !chapterHeader.querySelector('.chapter-count')) {
-            const count = document.createElement('span');
-            count.className = 'chapter-count';
-            chapterHeader.insertBefore(count, chapterHeader.querySelector('.close-btn'));
-        }
-        const count = this.elements.chapterMenu?.querySelector('.chapter-count');
-        if (count) count.textContent = `${this.chapters.length} chapters`;
+        const media = this.isVideo ? this.localVideo : this.localAudio;
+        const duration = Number(media?.duration) || 0;
 
         this.chapters.forEach((chapter, index) => {
+            const endSeconds = Number(this.chapters[index + 1]?.startSeconds ?? chapter.endSeconds ?? (duration || chapter.startSeconds) ?? 0);
             const div = document.createElement('div');
             div.className = `chapter-item${index === this.currentChapterIndex ? ' active' : ''}`;
             div.setAttribute('role', 'button');
             div.setAttribute('tabindex', '0');
-            div.innerHTML = `<span class="chapter-item-title">${this._escHtml(chapter.title || `Chapter ${index + 1}`)}</span><button class="chapter-loop-btn${this.loopMode === 'chapter' && this.currentChapterIndex === index ? ' active' : ''}" type="button" aria-label="Loop this chapter">Loop</button>`;
+            div.innerHTML = `<span class="chapter-marker">${index === this.currentChapterIndex ? '▶' : index + 1}</span><span class="chapter-item-title">${this._escHtml(chapter.title || `Chapter ${index + 1}`)}</span><span class="chapter-end">${this.formatHMS(endSeconds)}</span><button class="chapter-loop-btn${this.loopMode === 'chapter' && this.currentChapterIndex === index ? ' active' : ''}" type="button" aria-label="Loop this chapter">Loop</button>`;
             const selectChapter = () => {
                 this.chapters.forEach((_, chapterIndex) => {
-                    this.elements.chapterList.children[chapterIndex]?.classList.toggle('active', chapterIndex === index);
+                    const item = this.elements.chapterList.children[chapterIndex];
+                    item?.classList.toggle('active', chapterIndex === index);
+                    const marker = item?.querySelector('.chapter-marker');
+                    if (marker) marker.textContent = chapterIndex === index ? '▶' : String(chapterIndex + 1);
                 });
                 if (this.isLocalFile) {
                     const media = this.isVideo ? this.localVideo : this.localAudio;
@@ -2098,7 +2528,6 @@ export class VinylPlayer {
                 } else {
                     this.localAudio.currentTime = chapter.startSeconds;
                 }
-                this.elements.chapterMenu.style.display = 'none';
                 this.currentChapterIndex = index;
                 this.updateChapterPill(chapter.title);
             };
@@ -2107,6 +2536,7 @@ export class VinylPlayer {
                 event.stopPropagation();
                 this.loopMode = 'chapter';
                 localStorage.setItem('loopMode', 'chapter');
+                this.syncRepeatButton();
                 if (this.elements.loopModeSelect) this.elements.loopModeSelect.value = 'chapter';
                 this.currentChapterIndex = index;
                 const media = this.isVideo ? this.localVideo : this.localAudio;
@@ -2643,6 +3073,7 @@ export class VinylPlayer {
             this.moveToneArmOffRecord();
             this.updatePlayButtonIcon(false);
             this.renderQueue();
+            this.resetLyricsNoSong();
             return;
         }
 
@@ -3034,6 +3465,8 @@ export class VinylPlayer {
         this.chapters = chapters;
         this.currentChapterIndex = 0;
         this.updateChapterPill(chapters[0].title || 'Chapter 1');
+        this.renderChapters();
+        this.updateLyricsNavVisibility(this.playlistManager.getCurrentTrack());
 
         // Enable chapters toggle if available
         if (this.elements.showChaptersToggle) {

@@ -285,6 +285,11 @@ export class VideoCreator {
             </div>
         </div>`;
 
+        // The theme editor is opened from Settings too, while #exportModal is
+        // hidden — as a child of it, `display:flex` would still be invisible.
+        const editor = document.getElementById('vcThemeEditor');
+        if (editor) document.body.appendChild(editor);
+
         this._wireTabs();
         this._wireThemeBrowser();
         this._wireLayoutControls();
