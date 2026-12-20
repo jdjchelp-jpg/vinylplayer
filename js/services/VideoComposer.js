@@ -30,7 +30,7 @@ export class VideoComposer {
 
     async ensureAssets() {
         if (!this.vinyl) {
-            this.vinyl = await loadImage(new URL('../images/vinyl.png', document.baseURI).href);
+            this.vinyl = await loadImage(new URL('../images/newvinyl.png', document.baseURI).href);
         }
         if (!this.tonearm) {
             this.tonearm = await loadImage(new URL('../images/tonearm.png', document.baseURI).href);

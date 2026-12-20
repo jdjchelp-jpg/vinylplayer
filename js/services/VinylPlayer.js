@@ -1114,7 +1114,7 @@ export class VinylPlayer {
         const bg = this.elements.vinylCover?.style?.backgroundImage || '';
         const match = bg.match(/url\(["']?([^"')]+)["']?\)/);
         const url = match ? match[1] : '';
-        if (url && !url.includes('images/vinyl.png')) {
+        if (url && !url.includes('vinyl.png')) { // matches both vinyl.png and newvinyl.png placeholders
             m.artwork.style.backgroundImage = `url("${url}")`;
             m.artwork.classList.add('has-art');
         } else {
@@ -2729,8 +2729,8 @@ export class VinylPlayer {
         // Use the grooved vinyl artwork for tracks without embedded cover art,
         // unless the album folder shipped a cover image (cover.jpg etc.) —
         // that sidecar is applied here; embedded art below still wins.
-        this.elements.vinylCover.style.backgroundImage = "url('images/vinyl.png')";
-        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = "url('images/vinyl.png')";
+        this.elements.vinylCover.style.backgroundImage = "url('images/newvinyl.png')";
+        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = "url('images/newvinyl.png')";
         this.elements.vinylCover.classList.remove('has-track-cover');
         this._applyFolderCover(track);
 
@@ -4406,7 +4406,7 @@ export class VinylPlayer {
             const binary = atob(base64);
             return new Uint8Array([...binary].map((char) => char.charCodeAt(0)));
         }
-        const response = await fetch(new URL('images/vinyl.png', document.baseURI));
+        const response = await fetch(new URL('images/newvinyl.png', document.baseURI));
         return new Uint8Array(await response.arrayBuffer());
     }
 

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BluePeak Vinyl Player — run it locally</title>
+<meta name="description" content="BluePeak Vinyl Player is a local-only vinyl music & audiobook player. Your files never leave your machine. Get the source on GitHub and run it in two minutes.">
+<link rel="icon" href="../images/favicon.png" type="image/png">
+<style>
+  :root {
+    --bg-deep: #0d1b2a;
+    --bg-surface: #1b263b;
+    --accent: hsl(210, 80%, 55%);
+    --text: rgba(255,255,255,0.92);
+    --text-muted: rgba(255,255,255,0.55);
+    --border: rgba(255,255,255,0.12);
+    --glass: rgba(255,255,255,0.07);
+    --code-bg: #0b101c;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: 'Outfit', -apple-system, 'Segoe UI', Roboto, sans-serif;
+    color: var(--text);
+    background: radial-gradient(ellipse at 30% 20%, #1b2d4a 0%, var(--bg-deep) 65%);
+    line-height: 1.55;
+  }
+  a { color: var(--accent); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px 64px; }
+
+  header.site {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 20px;
+    background: rgba(13,27,42,0.85);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+  }
+  header.site img.mark { width: 34px; height: 34px; border-radius: 50%; }
+  header.site .name { font-weight: 700; font-size: 1.05rem; }
+  header.site nav { margin-left: auto; display: flex; gap: 18px; font-size: 0.95rem; }
+  header.site nav a { color: var(--text-muted); text-decoration: none; }
+  header.site nav a:hover { color: var(--text); }
+
+  .hero { text-align: center; padding: 56px 0 8px; }
+  .hero img.record {
+    width: min(320px, 72vw); height: auto; border-radius: 50%;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+    animation: spin 24s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .hero img.record { animation: none; } }
+  .hero h1 { font-size: clamp(2rem, 5vw, 3.1rem); margin: 28px 0 10px; line-height: 1.15; }
+  .hero p.lede { color: var(--text-muted); font-size: 1.15rem; max-width: 620px; margin: 0 auto 26px; }
+  .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 13px 24px; border-radius: 999px; text-decoration: none;
+    font-weight: 600; font-size: 1rem; border: 1px solid var(--border);
+  }
+  .btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
+  .btn.ghost { background: var(--glass); color: var(--text); }
+  .btn:hover { filter: brightness(1.12); }
+
+  figure.shot { margin: 44px 0 0; }
+  figure.shot img { width: 100%; border-radius: var(--radius); border: 1px solid var(--border); box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
+  figure.shot figcaption { text-align: center; color: var(--text-muted); font-size: 0.9rem; margin-top: 10px; }
+
+  section { margin-top: 64px; }
+  section h2 { font-size: 1.7rem; margin: 0 0 8px; }
+  section > p.sub { color: var(--text-muted); margin: 0 0 20px; }
+
+  .steps { display: flex; flex-direction: column; gap: 22px; }
+  .step { background: var(--glass); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+  .step h3 { margin: 0 0 4px; font-size: 1.05rem; }
+  .step h3 .n {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%; margin-right: 8px;
+    background: var(--accent); color: #fff; font-size: 0.85rem; font-weight: 700;
+    vertical-align: 1px;
+  }
+  .step p { margin: 6px 0 12px; color: var(--text-muted); }
+  .codebox { position: relative; }
+  pre {
+    margin: 0; background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px; overflow-x: auto;
+    font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.9rem;
+  }
+  pre .c { color: rgba(255,255,255,0.4); }
+  .copy-btn {
+    position: absolute; top: 8px; right: 8px;
+    background: var(--glass); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 10px; font-size: 0.78rem; cursor: pointer;
+  }
+  .copy-btn:hover { background: rgba(255,255,255,0.14); }
+  .note { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; color: var(--text-muted); margin-top: 14px; }
+  .note strong { color: var(--text); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .card { background: var(--glass); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.02rem; }
+  .card p { margin: 0; color: var(--text-muted); font-size: 0.94rem; }
+
+  table.fmt { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  table.fmt td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.07); vertical-align: top; }
+  table.fmt td:first-child { font-weight: 600; white-space: nowrap; width: 170px; }
+
+  ul.trouble { color: var(--text-muted); padding-left: 20px; }
+  ul.trouble li { margin-bottom: 8px; }
+  ul.trouble code, .step code, p code {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px;
+    padding: 1px 6px; font-size: 0.88em; font-family: ui-monospace, Consolas, monospace;
+  }
+
+  footer.site {
+    margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--border);
+    display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
+    color: var(--text-muted); font-size: 0.9rem;
+  }
+  footer.site .spacer { flex: 1; }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <img class="mark" src="../images/newvinyl.png" alt="" width="34" height="34">
+  <span class="name">BluePeak Vinyl Player</span>
+  <nav>
+    <a href="#install">Install</a>
+    <a href="#features">Features</a>
+    <a href="https://github.com/jdjchelp-jpg/vinylplayer">GitHub</a>
+  </nav>
+</header>
+
+<div class="wrap">
+
+  <div class="hero">
+    <img class="record" src="../images/newvinyl.png" alt="BluePeak vinyl record">
+    <h1>Your music. Your machine.<br>No cloud.</h1>
+    <p class="lede">BluePeak Vinyl Player is a local-only vinyl player for music albums and
+    long audiobooks. Your files never leave your computer — clone it, run it, and play everything offline.</p>
+    <div class="cta-row">
+      <a class="btn primary" href="https://github.com/jdjchelp-jpg/vinylplayer">Get it on GitHub</a>
+      <a class="btn ghost" href="#install">Install &amp; run in 2 minutes</a>
+    </div>
+  </div>
+
+  <figure class="shot">
+    <img src="../images/screenshot-desktop.png" alt="BluePeak Vinyl Player playing a record">
+    <figcaption>The player with a spinning record, tonearm, synced lyrics and chapters.</figcaption>
+  </figure>
+
+  <section id="install">
+    <h2>Install &amp; run it locally</h2>
+    <p class="sub">You need <strong>Node.js 18+</strong> (from <a href="https://nodejs.org">nodejs.org</a>) and a modern browser.
+    <strong>Git</strong> is optional — you can download a ZIP instead.</p>
+
+    <div class="steps">
+      <div class="step">
+        <h3><span class="n">1</span>Get the code</h3>
+        <p>Clone the repo from GitHub, or download the ZIP (<em>Code → Download ZIP</em>) and extract it anywhere.</p>
+        <div class="codebox">
+          <button class="copy-btn" type="button" data-copy>Copy</button>
+<pre><code>git clone https://github.com/jdjchelp-jpg/vinylplayer.git
+cd vinylplayer</code></pre>
+        </div>
+      </div>
+
+      <div class="step">
+        <h3><span class="n">2</span>Install dependencies</h3>
+        <div class="codebox">
+          <button class="copy-btn" type="button" data-copy>Copy</button>
+<pre><code>npm install</code></pre>
+        </div>
+      </div>
+
+      <div class="step">
+        <h3><span class="n">3</span>Run it</h3>
+        <div class="codebox">
+          <button class="copy-btn" type="button" data-copy>Copy</button>
+<pre><code>npm start</code></pre>
+        </div>
+        <p>Then open <a href="http://localhost:8080">http://localhost:8080</a> in your browser. That’s it — hit
+        <strong>Load</strong> and pick files, a whole album folder, or a direct URL.</p>
+        <div class="note"><strong>On your phone:</strong> the server prints a Wi-Fi address like
+        <code>http://192.168.1.42:8080</code> when it starts. Open that on your phone (same Wi-Fi) and install it
+        as a PWA (“Add to Home screen”) for the mobile library-first view.</div>
+      </div>
+
+      <div class="step">
+        <h3><span class="n">4</span>Optional: FFmpeg for video export</h3>
+        <p>Video export and ALAC-to-AAC transcoding use a local <strong>ffmpeg</strong>. If it is on your PATH,
+        the app finds it automatically. Otherwise point to it:</p>
+        <div class="codebox">
+          <button class="copy-btn" type="button" data-copy>Copy</button>
+<pre><code><span class="c"># Windows (PowerShell)</span>
+$env:FFMPEG_PATH = "C:\ffmpeg\bin\ffmpeg.exe"; npm start
+<span class="c"># macOS / Linux</span>
+FFMPEG_PATH=/usr/bin/ffmpeg npm start</code></pre>
+        </div>
+        <p style="margin-top:12px;">Everything else works without FFmpeg.</p>
+      </div>
+    </div>
+
+    <div class="note"><strong>Port taken?</strong> Run on a different port:
+    <code>PORT=3000 npm start</code> (Windows PowerShell: <code>$env:PORT=3000; npm start</code>),
+    then open <code>http://localhost:3000</code>.</div>
+  </section>
+
+  <section id="features">
+    <h2>What you get</h2>
+    <p class="sub">Everything runs in your browser, on your files, on your machine.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Albums &amp; folders</h3>
+        <p>Load single files or whole folders. <code>01 - Artist - Song.flac</code> naming is parsed and sorted,
+        with sidecar lyrics and cover images (cover.jpg, folder.png…) attached automatically.</p>
+      </div>
+      <div class="card">
+        <h3>Synced lyrics</h3>
+        <p>Embedded lyrics, <code>.lrc</code> (incl. enhanced word-by-word tags), <code>.ttml</code>, subtitles and
+        plain untimed text — with distance-blur karaoke scrolling, plus an optional online lookup cached per song.</p>
+      </div>
+      <div class="card">
+        <h3>Audiobooks &amp; chapters</h3>
+        <p>A dedicated Chapters module for M4B/MP3 books: chapter list with end times, ±30s skips, playback speed,
+        sleep timer (minutes, end of track, or end of chapter) and “Chapter 32 of 250” under the seek bar.</p>
+      </div>
+      <div class="card">
+        <h3>Bookmarks &amp; resume</h3>
+        <p>Drop manual bookmarks anywhere in a book, and the player remembers where you stopped in long-form
+        audiobooks — relaunch and pick up right there.</p>
+      </div>
+      <div class="card">
+        <h3>Video export</h3>
+        <p>Render a spinning-vinyl video locally with your system FFmpeg — themes, chapter timelines, and an
+        opt-in lyrics overlay. Nothing is rendered in the cloud.</p>
+      </div>
+      <div class="card">
+        <h3>Truly local</h3>
+        <p>No account, no uploads, no tracking. Your audio files are read from your disk and played in your browser.
+        (The only network call is the optional lyrics lookup, which sends a song title/artist.)</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="formats">
+    <h2>Formats</h2>
+    <table class="fmt">
+      <tr><td>Audio</td><td>MP3, FLAC, M4A/M4B, WAV, OGG/OPUS, AAC and many more — plus most video files' audio.</td></tr>
+      <tr><td>Lyrics</td><td>Embedded tags, <code>.lrc</code>, enhanced LRC word tags, <code>.ttml</code>, <code>.srt</code>/<code>.vtt</code>, plain <code>.txt</code>.</td></tr>
+      <tr><td>Not playable</td><td>DRM-protected files (.aa/.aax/.m4p) can only play in Audible/Apple apps. Some codecs your browser can't decode (e.g. ALAC) are transcoded automatically when FFmpeg is available.</td></tr>
+    </table>
+  </section>
+
+  <section id="trouble">
+    <h2>Troubleshooting</h2>
+    <ul class="trouble">
+      <li><strong>“Port 8080 is already in use”</strong> — another copy is already running, or use a different port as shown above.</li>
+      <li><strong>A file will not play</strong> — it may use a codec this browser can't decode. Convert it to AAC/MP3, or install FFmpeg so the local server can transcode it for you.</li>
+      <li><strong>Video export does nothing</strong> — FFmpeg is not found. Install it and set <code>FFMPEG_PATH</code> as shown in step 4.</li>
+      <li><strong>Chapters take a while on big files</strong> — that is normal; extraction shows a “Loading chapters…” state and the result is cached per file.</li>
+    </ul>
+  </section>
+
+  <footer class="site">
+    <span>BluePeak Vinyl Player — made for music lovers.</span>
+    <span class="spacer"></span>
+    <a href="https://github.com/jdjchelp-jpg/vinylplayer">GitHub</a>
+    <a href="../LICENSE">GPL-3.0 license</a>
+  </footer>
+
+</div>
+
+<script>
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var code = btn.parentElement.querySelector('code').innerText;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(code).then(function () {
+          var old = btn.textContent;
+          btn.textContent = 'Copied';
+          setTimeout(function () { btn.textContent = old; }, 1400);
+        });
+      }
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinyl-player-v37';
+const CACHE_NAME = 'vinyl-player-v38';
 const ASSETS = [
     './',
     './index.html',
@@ -15,7 +15,7 @@ const ASSETS = [
     './manifest.json',
     './favicon.png',
     './images/favicon.svg',
-    './images/vinyl.png',
+    './images/newvinyl.png',
     './images/vinyl-cover.png',
     './images/tonearm.png'
 ];

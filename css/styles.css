@@ -247,7 +247,7 @@ input[type="file"] {
 .vinyl-record {
     width: 700px;
     height: 700px;
-    background-image: url('../images/vinyl.png');
+    background-image: url('../images/newvinyl.png');
     background-size: cover;
     background-position: center;
     border-radius: 50%;
@@ -1437,7 +1437,7 @@ body .desc-container {
     aspect-ratio: 1;
     margin: 0 auto clamp(14px, 2.6vh, 28px);
     border-radius: 50%;
-    background: center / cover no-repeat url('../images/vinyl.png');
+    background: center / cover no-repeat url('../images/newvinyl.png');
     box-shadow: 0 0 0 1px rgba(255,255,255,.35);
     animation: none;
 }
