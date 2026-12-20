@@ -53,6 +53,35 @@ function send(res, status, body, headers = {}) {
     res.end(body);
 }
 
+// ---- Local FFmpeg rendering (dev server only, started with `npm run dev`) ----
+// The browser streams composited JPEG frames (uint32BE length + bytes) to
+// POST /api/render; audio files are uploaded first to POST /api/render/audio.
+// FFmpeg (from $FFMPEG_PATH or PATH) encodes the frames + audio to MP4,
+// streamed back to the browser. This keeps heavy encoding off the GPU path
+// that crashes some PCs (WebCodecs hardware) while staying fully local.
+const { spawn, spawnSync } = require('child_process');
+const os = require('os');
+let ffmpegInfoCache = null;
+function ffmpegInfo() {
+    if (ffmpegInfoCache) return ffmpegInfoCache;
+    const bin = process.env.FFMPEG_PATH || 'ffmpeg';
+    try {
+        const r = spawnSync(bin, ['-version'], { encoding: 'utf8', timeout: 5000 });
+        const first = r.stdout ? r.stdout.split(/\r?\n/)[0] : '';
+        ffmpegInfoCache = { available: r.status === 0, version: first || null };
+    } catch {
+        ffmpegInfoCache = { available: false, version: null };
+    }
+    return ffmpegInfoCache;
+}
+const renderJobs = new Map();
+function cleanupRenderJob(jobId) {
+    const job = renderJobs.get(jobId);
+    if (!job) return;
+    renderJobs.delete(jobId);
+    fs.rm(job.dir, { recursive: true, force: true }, () => { });
+}
+
 const server = http.createServer((req, res) => {
     // Cross-origin isolation for SharedArrayBuffer / FFmpeg-wasm.
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
@@ -85,6 +114,185 @@ const server = http.createServer((req, res) => {
         });
         return;
     }
+
+    // Local FFmpeg rendering endpoints (see ffmpegInfo above).
+    if (urlPath === '/api/ffmpeg' && req.method === 'GET') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return send(res, 200, JSON.stringify(ffmpegInfo()));
+    }
+
+    if (urlPath === '/api/render/audio' && req.method === 'POST') {
+        const u = new URL(req.url, `http://${req.headers.host}`);
+        const jobId = u.searchParams.get('job') || '';
+        const name = path.basename(u.searchParams.get('name') || 'track.mp3');
+        if (!/^[a-f0-9]{8,32}$/.test(jobId)) return send(res, 400, 'Bad job id');
+        const ext = path.extname(name).toLowerCase();
+        if (!['.mp3', '.m4a', '.m4b', '.wav', '.flac', '.ogg', '.opus', '.aac', '.mp4', '.webm'].includes(ext)) {
+            return send(res, 400, 'Unsupported audio type');
+        }
+        let job = renderJobs.get(jobId);
+        if (!job) {
+            job = { dir: path.join(os.tmpdir(), `vinyl-render-${jobId}`), files: [], frameCount: 0 };
+            renderJobs.set(jobId, job);
+        }
+        fs.mkdirSync(job.dir, { recursive: true });
+        const dest = path.join(job.dir, `track${job.files.length}${ext}`);
+        const ws = fs.createWriteStream(dest);
+        req.pipe(ws);
+        ws.on('finish', () => {
+            job.files.push(dest);
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            send(res, 200, JSON.stringify({ ok: true, count: job.files.length }));
+        });
+        ws.on('error', () => { try { res.destroy(); } catch { } });
+        return;
+    }
+
+    // Transcode an uploaded file the browser cannot decode (e.g. ALAC in
+    // .m4a — Chromium has no ALAC decoder) to AAC/M4A with local FFmpeg.
+    // Metadata (tags, embedded lyrics, cover) is carried over with -map_metadata 0.
+    if (urlPath === '/api/transcode' && req.method === 'POST') {
+        const info = ffmpegInfo();
+        const u = new URL(req.url, `http://${req.headers.host}`);
+        const jobId = u.searchParams.get('job') || '';
+        const name = path.basename(u.searchParams.get('name') || 'track.m4a');
+        if (!/^[a-f0-9]{8,32}$/.test(jobId)) return send(res, 400, 'Bad job id');
+        if (!info.available) return send(res, 503, 'Local FFmpeg not available on the dev server.');
+        const ext = path.extname(name).toLowerCase();
+        if (!['.mp3', '.m4a', '.m4b', '.wav', '.flac', '.ogg', '.oga', '.mogg', '.opus', '.aac', '.mp4', '.webm', '.alac', '.aiff', '.aif', '.rf64', '.wma', '.ac3', '.ape', '.wv', '.tta', '.mpc', '.qoa', '.amr', '.3ga', '.au', '.awb', '.act', '.dss', '.dvf', '.gsm', '.iklax', '.mmf', '.msv', '.nmf', '.ra', '.rm', '.m4v', '.mov', '.movpkg', '.avi', '.wmv', '.ts', '.mts', '.m2ts', '.vob', '.mpg', '.mpeg', '.m1v', '.m2v', '.ogv', '.flv', '.f4v', '.swf', '.3gp', '.3g2', '.asf', '.rmvb', '.divx', '.xvid', '.amv', '.bik', '.nsv', '.dvr-ms', '.wtv', '.mka', '.mks', '.mid', '.midi', '.mod', '.s3m', '.xm', '.it', '.voc', '.vox', '.8svx', '.sln', '.mp1', '.mp2'].includes(ext)) {
+            return send(res, 400, 'Unsupported audio type');
+        }
+        const dir = path.join(os.tmpdir(), `vinyl-transcode-${jobId}`);
+        fs.mkdirSync(dir, { recursive: true });
+        const inputPath = path.join(dir, `in${ext}`);
+        const outputPath = path.join(dir, 'out.m4a');
+        const ws = fs.createWriteStream(inputPath);
+        req.pipe(ws);
+        ws.on('finish', () => {
+            const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
+                '-y', '-i', inputPath,
+                '-map', '0:a:0', '-map_metadata', '0',
+                '-c:a', 'aac', '-b:a', '256k',
+                '-f', 'mp4', '-movflags', '+faststart', outputPath,
+            ]);
+            let stderrTail = '';
+            child.stderr.on('data', d => { stderrTail = (stderrTail + d.toString()).slice(-2000); });
+            child.on('error', (err) => {
+                console.error('[transcode] ffmpeg spawn failed:', err);
+                fs.rm(dir, { recursive: true, force: true }, () => { });
+                try { send(res, 500, 'Failed to start FFmpeg: ' + err.message); } catch { }
+            });
+            child.on('close', (code) => {
+                if (code !== 0) {
+                    console.error('[transcode] ffmpeg exited', code, stderrTail);
+                    fs.rm(dir, { recursive: true, force: true }, () => { });
+                    try { send(res, 500, 'FFmpeg failed: ' + stderrTail.slice(-300)); } catch { }
+                    return;
+                }
+                try {
+                    res.writeHead(200, { 'Content-Type': 'audio/mp4' });
+                    const fileStream = fs.createReadStream(outputPath);
+                    fileStream.on('end', () => fs.rm(dir, { recursive: true, force: true }, () => { }));
+                    fileStream.on('error', () => fs.rm(dir, { recursive: true, force: true }, () => { }));
+                    fileStream.pipe(res);
+                } catch {
+                    fs.rm(dir, { recursive: true, force: true }, () => { });
+                }
+            });
+        });
+        ws.on('error', () => { try { res.destroy(); } catch { } });
+        return;
+    }
+
+    if (urlPath === '/api/render/frames' && req.method === 'POST') {
+        // Body: repeated uint32BE length + JPEG bytes (one batch per request).
+        const u = new URL(req.url, `http://${req.headers.host}`);
+        const jobId = u.searchParams.get('job') || '';
+        const job = renderJobs.get(jobId);
+        if (!job) return send(res, 400, 'Unknown render job.');
+        const chunks = [];
+        req.on('data', chunk => chunks.push(chunk));
+        req.on('end', () => {
+            try {
+                let buf = Buffer.concat(chunks);
+                let written = 0;
+                while (buf.length >= 4) {
+                    const len = buf.readUInt32BE(0);
+                    if (len <= 0 || len > 10 * 1024 * 1024 || buf.length < 4 + len) break;
+                    const name = `frame${String(job.frameCount).padStart(6, '0')}.jpg`;
+                    fs.writeFileSync(path.join(job.dir, name), buf.subarray(4, 4 + len));
+                    job.frameCount++;
+                    written++;
+                    buf = buf.subarray(4 + len);
+                }
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                send(res, 200, JSON.stringify({ ok: true, written, total: job.frameCount }));
+            } catch (err) {
+                send(res, 500, 'Frame write failed: ' + err.message);
+            }
+        });
+        return;
+    }
+
+    if (urlPath === '/api/render/finalize' && req.method === 'POST') {
+        const u = new URL(req.url, `http://${req.headers.host}`);
+        const jobId = u.searchParams.get('job') || '';
+        const job = renderJobs.get(jobId);
+        const info = ffmpegInfo();
+        if (!info.available) return send(res, 503, 'Local FFmpeg not available on the dev server.');
+        if (!job || !job.files.length || !job.frameCount) return send(res, 400, 'No audio/frames uploaded for this job.');
+        const fps = Math.min(60, Math.max(1, parseInt(u.searchParams.get('fps') || '30', 10) || 30));
+        const crf = Math.min(51, Math.max(0, parseInt(u.searchParams.get('crf') || '23', 10) || 23));
+        const presetParam = u.searchParams.get('preset');
+        const preset = ['ultrafast', 'superfast', 'veryfast', 'fast', 'medium'].includes(presetParam) ? presetParam : 'ultrafast';
+        const threads = Math.min(8, Math.max(1, parseInt(u.searchParams.get('threads') || '2', 10) || 2));
+        let audioArgs;
+        if (job.files.length === 1) {
+            audioArgs = ['-i', job.files[0]];
+        } else {
+            const listPath = path.join(job.dir, 'concat.txt');
+            const listBody = job.files.map(f => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n');
+            fs.writeFileSync(listPath, listBody);
+            audioArgs = ['-f', 'concat', '-safe', '0', '-i', listPath];
+        }
+        const outPath = path.join(job.dir, 'out.mp4');
+        const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
+            '-y', '-framerate', String(fps), '-i', path.join(job.dir, 'frame%06d.jpg'),
+            ...audioArgs,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-threads', String(threads),
+            '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-f', 'mp4', '-movflags', '+faststart', outPath,
+        ]);
+        let stderrTail = '';
+        child.stderr.on('data', d => { stderrTail = (stderrTail + d.toString()).slice(-2000); });
+        child.on('error', (err) => {
+            console.error('[render] ffmpeg spawn failed:', err);
+            cleanupRenderJob(jobId);
+            try { send(res, 500, 'Failed to start FFmpeg: ' + err.message); } catch { }
+        });
+        child.on('close', (code) => {
+            if (code !== 0) {
+                console.error('[render] ffmpeg exited', code, stderrTail);
+                cleanupRenderJob(jobId);
+                try { send(res, 500, 'FFmpeg failed: ' + stderrTail.slice(-300)); } catch { }
+                return;
+            }
+            try {
+                res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Disposition': 'attachment; filename="vinyl_export.mp4"' });
+                const fileStream = fs.createReadStream(outPath);
+                fileStream.on('end', () => cleanupRenderJob(jobId));
+                fileStream.on('error', () => cleanupRenderJob(jobId));
+                fileStream.pipe(res);
+            } catch {
+                cleanupRenderJob(jobId);
+            }
+        });
+        res.on('close', () => {
+            try { child.kill('SIGKILL'); } catch { }
+        });
+        return;
+    }
+
 
     const filePath = path.normalize(path.join(ROOT, urlPath));
     if (!filePath.startsWith(ROOT)) {
