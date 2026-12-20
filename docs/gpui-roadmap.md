@@ -1,6 +1,6 @@
 # GPUI Desktop App — Standalone Build Spec (BluePeak Vinyl Player)
 
-> **For the receiving AI:** You do **not** have access to the original project files. Everything you need is in this document. Build a brand-new Rust/GPUI desktop app in an empty directory, following this spec exactly. Feature *behavior* is fully specified below (it mirrors an existing web player); derive all rendering yourself. When a detail is ambiguous, choose the simpler option and note the deviation.
+> **For the receiving AI:** You do **not** have access to the original project files. Everything you need is in this document. Build a brand-new Rust/GPUI desktop app in an empty directory, following this spec exactly. Feature *behavior* is fully specified below; derive all rendering yourself. When a detail is ambiguous, choose the simpler option and note the deviation.
 
 ---
 
@@ -8,14 +8,14 @@
 
 1. **GPUI 0.3.0 on stable Rust (debug builds fail):** `gpui-macros 0.3.0` compiles its inspector module under `debug_assertions` and uses the nightly-only `str::trim_prefix` on `char` (`derive_inspector_reflection.rs:169`) → `error[E0658] use of unstable library feature trim_prefix_suffix` on stable. **Workaround that works:** build/test with `--release` (the module is `#[cfg(any(feature = "inspector", debug_assertions))]`). For debug iteration you would need a nightly toolchain (`rust-toolchain.toml` with `nightly`) or a `[patch]` of gpui-macros. Plan CI accordingly: **ship and test `--release`**.
 2. **Crate name:** the platform crate on crates.io is **`gpui_platform`** (underscore), not `gpui-platform`. Version `0.3` pairs with `gpui = "0.3"`.
-3. **Default features pull Wayland/X11 even on Windows** (`gpu_platform` default = font-kit, wayland, x11, windows-manifest) — harmless but slow to compile. If build time matters, disable defaults and enable only what your target needs.
+3. **Default features pull Wayland/X11 even on Windows** (default = font-kit, wayland, x11, windows-manifest) — harmless but slow to compile. If build time matters, disable defaults and enable only what your target needs.
 4. Verify every API against the examples bundled in the crate (`hello_world.rs`, `scrollable.rs`, `drag_drop.rs`, `input.rs` in the gpui 0.3.0 registry source) before writing code — GPUI 0.3 differs from older docs/blog posts.
 
 ## 1. What you are building
 
-**BluePeak Vinyl Player** — native desktop app in **GPUI** (Zed's GPU-accelerated Rust UI framework), matching an existing web player's feature set. Dark, cinematic vinyl-player UI: large circular album artwork, fullscreen synced lyrics with distance-blur, separate Chapters module for audiobooks, fullscreen "Up next" playlist with drag-reorder, and a Video Creator that exports animated vinyl videos (secondary; see Phase 4).
+**BluePeak Vinyl Player** — native desktop app in **GPUI** (Zed's GPU-accelerated Rust UI framework). **Library-first** UX (see §5): import files/albums from one obvious place, tap to listen, no separate Settings page and no separate Up Next screen. Dark, cinematic vinyl-player UI: circular (or selectable square) cover art on the player, seek bar with a chapter status line directly beneath it, fullscreen synced-lyrics module with distance-blur, a Chapters module fork for audiobooks, bookmarks, and a Video Creator export (Phase 4).
 
-No webview. Everything is drawn natively. Local-first, offline-capable, no accounts/telemetry.
+No webview. Everything drawn natively. Local-first, offline-capable, no accounts/telemetry.
 
 ## 2. Pinned stack
 
@@ -72,7 +72,7 @@ fn main() {
 }
 ```
 
-Useful builders (verified): `div().flex().flex_col().gap_3().bg(rgb(0x…)).text_xl().text_color(...)`, `.id("…")` + `.overflow_scroll()` for scroll containers, `.on_click(cx.listener(|this, _, _, cx| { … }))` for handlers, `.when(cond, |d| …)` for conditionals, `cx.notify()` to re-render.
+Useful builders (verified): `div().flex().flex_col().gap_3().bg(rgb(0x…)).text_xl().text_color(...)`, `.id("…")` + `.overflow_scroll()` for scroll containers, `.on_click(cx.listener(|this, _, _, cx| { … }))` for handlers, `.when(cond, |d| …)` for conditionals, `cx.notify()` to re-render. Single-text-input widgets are **not** built-in in 0.3 — the bundled `input.rs` example is a full custom handler; budget for a minimal text field or reuse that example.
 
 ## 3. Theme tokens (use verbatim)
 
@@ -107,7 +107,7 @@ desktop/
     main.rs        # entry, window, root view routing
     theme.rs       # §3 tokens + text styles
     track.rs       # Track model + filename parser + extension sets
-    library.rs     # folder/file import, sidecar matching, cover preference
+    library.rs     # file/folder import, sidecar matching, cover preference
     engine.rs      # PlayerEngine trait + rodio implementation
     queue.rs       # queue state, reorder/remove, navigation logic
     lyrics.rs      # LRC/TTML parsers, word timings, lookup cache
@@ -115,22 +115,35 @@ desktop/
     bookmarks.rs   # audiobook resume persistence
     export.rs      # (Phase 4) composer + FFmpeg export
     views/
-      player.rs    # home/player page
-      playlist.rs  # "Up next" full-screen list
-      lyrics.rs    # fullscreen lyrics module
-      chapters.rs  # chapters module (fork of lyrics)
+      library.rs   # home: Albums / Audiobooks / Songs (§5)
+      player.rs    # focused listening view (§7)
+      more_sheet.rs# bookmarks/queue/playback/display (§8)
+      lyrics.rs    # fullscreen lyrics module (§9.1)
+      chapters.rs  # chapters module, fork of lyrics (§9.2)
       video_creator.rs  # Phase 4
-      settings.rs  # Phase 5
-  tests/ (or #[cfg(test)] modules)
 ```
 
-## 5. Data model & filename rules
+## 5. Navigation model (library-first — important)
+
+- **Library is the home/default destination.** There is **no separate Settings page** and **no separate Up Next/Playlist screen**.
+- **Every top-level view shares one top bar:**
+  - Left: **app icon only** (vinyl-disc mark in a rounded squircle). Do **not** render the wordmark “BluePeak Vinyl Player” in the top bar.
+  - Right, exactly three icon buttons in order:
+    1. **Lyrics** — quotation-mark icon: two comma-shaped quote marks (the “66 / 99” pair). Draw two filled comma paths; content description `Lyrics`.
+    2. **Chapters** — **three exclamation marks rotated 90° clockwise** (marks point right: short horizontal stroke, dot at the right end; three stacked). Custom path; do not substitute a generic list icon if avoidable. Content description `Chapters`.
+    3. **More** — vertical ellipsis; opens the More sheet (§8). Content description `More options`.
+- **Library screen:** prominent **Import** button (opens the unified Load dialog, §9.5 semantics) + empty-state import CTA; **Albums** grid (artwork → album title → artist → track count; tap opens the album's track list); **Audiobooks** wide cards below (cover, title, author, progress `Chapter 32 of 250 · 14h left`, resume affordance — whole card resumes); **Songs** list (thumb, title, `♫ Artist`, duration). Empty sections hidden.
+- Tapping a song/album/audiobook plays it and opens **Player**. `Audiobook` classification: `.m4b`, or has chapters, or duration ≥ 20 min (named constant).
+- **Player** is the focused listening view (§7). **Lyrics** and **Chapters** are modules opened from the top bar (§9). The **More sheet** (§8) holds bookmarks, queue, playback options, and display prefs — replacing both Settings page and Up Next screen.
+
+## 6. Data model & import rules
 
 ```rust
 struct Track {
     path: PathBuf,
     title: String,
     artist: Option<String>,
+    album: Option<String>,
     track_number: Option<u32>,
     folder: Option<String>,        // relative dir, lowercase
     lyrics_file: Option<PathBuf>,  // attached sidecar
@@ -139,22 +152,85 @@ struct Track {
 }
 ```
 
-**Filename parse** (`01 - Artist - Song Name.ext`, any extension): split base name on `" - "` (max 3 parts); if part 1 parses as integer → track_number, part 2 → artist, part 3 → title. Fallback: title = base name. Folder imports **sort by (track_number, title)**. Embedded tags (lofty) override parsed title/artist when present. Queue subtitle: `♫ Artist`, else `Audio`/`Video`.
+**Filename parse** (`01 - Artist - Song Name.ext`, any extension): split base name on `" - "` (max 3 parts); if part 1 parses as integer → track number, part 2 → artist, part 3 → title. Fallback: title = base name. Embedded tags override parsed fields. Folder imports **sort by (track number, title)**. Queue subtitle: `♫ Artist`, else `Audio`/`Video`.
 
-**Accepted extensions** (accept by extension; playback capability probed per file):
+**Accepted extensions** (accept by extension; probe decode capability per file):
 
 - Audio: `mp3 mp2 mp1 m4a m4b aac alac flac wav rf64 aiff aif ogg oga mogg opus wma ac3 ape wv tta mpc qoa amr 3ga au awb act dss dvf gsm iklax mmf msv nmf ra rm mid midi mod s3m xm it voc vox 8svx sln`
 - Video: `mp4 m4v mkv mov movpkg webm avi wmv ts mts m2ts vob mpg mpeg m1v m2v ogv flv f4v swf 3gp 3g2 asf rmvb divx xvid amv bik nsv dvr-ms wtv mka mks`
-- **Reject with specific message:** `.aa` `.aax` `.m4p` (DRM) → *"DRM-protected file(s) can't be played (name). Audible/Apple DRM only plays in its own app."*; `.raw` `.cda` (headerless) → generic unsupported.
+- **Reject with specific message:** `.aa` `.aax` `.m4p` (DRM) → *“DRM-protected file(s) can't be played (name). Audible/Apple DRM only plays in its own app.”*; `.raw` `.cda` (headerless) → generic unsupported.
 - Duplicate guard: same relative path + size already queued → skip.
 
-**Sidecar matching (per import batch):**
-1. Lyrics (`.lrc .txt .srt .vtt .ass .ssa .ttml`): match by **full relative path** (same folder + same base name, case-insensitive, extension stripped) → bare base name → lone lyric file to a single track / to the currently playing track (toast *"Lyrics added to the current track"*, playback uninterrupted).
-2. Covers: any image (`jpg jpeg png gif webp bmp avif svg` or `image/*`) in the same folder; preferred base names win in order `cover, folder, front, album, artwork, art`, else any image. Applied only when the track has **no embedded art** (embedded wins). A lone image dropped alone becomes the current track's cover (*"Album cover updated"*).
+**Sidecars (attach during import, in priority order):**
 
-## 6. Playback engine
+1. Lyrics (`.lrc .txt .srt .vtt .ass .ssa .ttml`): **full relative path** match (same folder + same base name, case-insensitive, extension stripped) → bare base name → lone lyric file to a single track / to the currently playing track (toast *“Lyrics added to the current track”*, playback uninterrupted).
+2. Covers: any image (`jpg jpeg png gif webp bmp avif svg`, or `image/*`) in the same folder. Preferred base names win, in order: `cover, folder, front, album, artwork, art`; otherwise any image. Applied only when a track has **no embedded art** (embedded wins). A lone image imported alone becomes the current track's cover (*“Album cover updated”*).
 
-Trait (implement with rodio first; swap platform backends behind it later):
+## 7. Player screen
+
+Layout top-to-bottom (top bar per §5):
+
+1. **Artwork:** centered, ~320–420px. **Circle by default** (vinyl disc, thin rim ring); **square** (24px radius) selectable via More → Display → Cover shape (§8). Source order: embedded → folder cover sidecar → bundled vinyl fallback. Slow spin while playing (respect reduced-motion).
+2. Title (bold ~22px) + artist/author (muted) + format badge (small outlined chip, uppercase extension) when known.
+3. **Seek/progress row:** elapsed left, thin slider (chapter ticks if chapters exist), total right. Scrubbing seeks.
+4. **Chapter status line — directly below the seek row** (audiobooks only; hidden for plain songs): default = **chapter name** (e.g. `Chapter 9 — The Word for World Is Forever`); when Display preference = Count, shows **`Chapter 32 of 250`**. Preference lives in More → Display (§8) — there is no Settings page.
+5. **Primary transport:** Previous · **−30s** (circular-arrow + centered “30”) · big white circular **Play/Pause** (dark icon) · **+30s** · Next. ±30s clamped to `[0, duration]`.
+6. **Secondary controls pinned near the bottom** of the window (respect OS safe areas / taskbar): **Speed** pill (`1.0x`, cycles 0.25–2×), **Sleep** pill (moon; shows preset label when active), **Repeat** (loop icon; active = accent; repeat-one adds “1” badge), **Bookmark** (adds a bookmark at the current position).
+7. **No volume slider anywhere** — system/media-key volume only. Shuffle lives in More → Playback, not the primary row.
+
+## 8. More sheet (replaces Settings page + Up Next screen)
+
+Opened by the top-bar **More (⋮)** button. A sheet covering the **lower** portion of the window; artwork, title, seek row, and transport stay visible above it. Sections in order:
+
+1. **Bookmarks**
+   - “Add bookmark” (at current position; toast *“Bookmark added at H:MM:SS”*).
+   - List for the current book: `H:MM:SS`, chapter label if known, delete (✕); tap seeks. Auto-resume entries marked `Resume`.
+2. **Playback**
+   - **Repeat this song** toggle (repeat-one; transport button cycles off→all→one).
+   - **Shuffle** toggle.
+   - **Speed** row (current value, cycles).
+   - **Sleep timer** row (current preset).
+3. **Display**
+   - **Chapter label**: segmented `Name` | `Chapter 32 of 250` (count). Persisted.
+   - **Cover shape**: segmented `Circle` | `Square`. Persisted. Default Circle.
+4. **Queue**
+   - Scrollable list with its own scrollbar: **grip-drag reorder** (drag starts at grip; row moves live; playlist + current index fixed up; post-drag click suppressed), zero-padded number, title + `♫ Artist`, duration, ✕ remove. Header `COMING UP` + remaining count/total. Opening scrolls the playing row into view; mere re-renders must not yank scroll.
+5. **About** (optional one-liner): version.
+
+All changes persist immediately (app-data JSON/settings file is fine).
+
+## 9. Lyrics, Chapters, Load dialog
+
+### 9.1 Lyrics module
+
+Top bar: close (×), immersive-eye toggle, mute. **Excluded controls (do not add):** translation, download, Auto dropdown, microphone, waveform, edit/pencil, heart/favorite.
+
+Layout: left player column (§7 without duplicating the bottom-pinned row — keep speed/sleep pills there once), right synced reader. Immersive hides the player column.
+
+Parsers: LRC line regex `\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]\s*(.*)$`; enhanced word tags `<mm:ss.xx>` stripped from text, kept per-word (bracket-less word-tag lines timed by first word); line end = next start (last +8s); word end = next word start. TTML `<p begin end>`: clock (`HH:MM:SS.mmm`, `MM:SS.mmm`) and offset (`75s`, `1.5m`, `500ms`, `2h`, bare seconds) times; word `<span>` timings kept; text flattened/collapsed. Non-TTML falls through to LRC.
+
+Source order: sidecar → embedded tag → online lookup if implemented (lrc.red-compatible: search title/artist, fetch TTML by ISRC; **cache per normalized `title|artist` so repeat-one never re-searches**; concurrent duplicates share one request). **`.m4b`: lookup hard-disabled.**
+
+Rendering: active line sharp/white/bold; distance `d` → blur ≈ `d` steps (tune visually; near slightly blurred, far heavily) and opacity `max(0.2, 1 − 0.16·d)`; **no color highlight**. Auto-scroll active line to center; click line seeks. Per-word highlight in the active line when word timings exist.
+
+Empty states: no lyrics → centered *“No lyrics found for this track.”*; no track → *“No Song Playing”* / UP NEXT *“No song”*.
+
+### 9.2 Chapters module (fork of Lyrics)
+
+Opened from the top-bar rotated-exclamation button. Same player column and transport as Lyrics/Player (plus the bottom-pinned secondary row per §7.6); reader replaced by the chapter list: ▶ (active) or number, title, **end timestamp `H:MM:SS`**, hairline separators. Active highlighted + auto-scrolled; tap seeks; optional per-chapter Loop button (loop-to-chapter mode).
+
+- Sources: embedded atoms (`chpl` in MP4/M4B via `mp4parse` or lofty chapter data; ffmetadata-style extraction where applicable), manual timestamp tracklists (`0:00 - Title - Artist` lines). **FLAC: extraction hard-disabled** (list stays empty; never run extraction).
+- **Loading state** for the whole extraction: spinner + indeterminate bar + skeleton rows + *“Loading chapters… Finding chapters can take a while for large files.”* Exports/preview must **wait for pending extraction** and expand the owning file's chapters — never collapse to one whole-file chapter.
+- Idle: title **“No Audiobook Playing”**; UP NEXT = **next chapter title** or **“No Chapter”**; the seek-row chapter line (§7.4) follows the Name/Count preference.
+- Audiobook loaded (`.m4b` or chapters present) → **hide the Lyrics top-bar button**.
+
+### 9.3 Load dialog (unified)
+
+One **Load** dialog (title exactly “Load”): `IMPORT` eyebrow + round close top-right; subtitle *“Choose where you want to load content from.”* Body: **01 / FILES** card with dashed drop-zone (upload badge, “Drag and drop files”, primary **Browse files →**), **02 / URL** card (link-icon input + **Load URL** button; hint: direct links, MP3/FLAC/YouTube all work), **03 / FOLDER** card (folder badge, “Load a folder”, **Choose folder →**). Footer: right-aligned **Cancel**. Native file/folder pickers (`rfd`) behind the browse buttons; drag-and-drop of files **or folders** onto the window/drop-zone imports recursively (same rules as §6). Narrow windows: cards stack.
+
+## 10. Playback engine
+
+Trait first (implement with rodio; platform backends allowed behind the same trait):
 
 ```rust
 trait PlayerEngine {
@@ -167,89 +243,39 @@ trait PlayerEngine {
 }
 ```
 
-**Unsupported-codec handling (learned the hard way):** sniff MP4-family containers for sample-entry tags (`alac`, `mp4a`, `ec-3`, `ac-3`) in a bounded head/tail chunk as latin1; a codec counts as unplayable only if the platform also can't decode it. ALAC on Windows is the canonical case → **transcode fallback**: run bundled/system `ffmpeg -i in -map 0:a:0 -map_metadata 0 -c:a aac -b:a 256k -f mp4 out.m4a`, play the result, keep tags/lyrics/cover. If FFmpeg is unavailable, show one clear message and reset UI to paused — never leave a stuck "playing" state (any engine error must clear `isPlaying`, stop artwork spin, fix the play icon).
+Semantics: shuffle (random next, never current); repeat cycle `Off → All (bold) → One (bold + "1") → Off` (auto end-of-track honors repeat-one, manual next ignores it; repeat-all wraps, repeat-off stops at last track); ±30s clamped; previous restarts if >3s in; speed cycle `0.25…2`; sleep presets off → 5/10/15/30/45/60 min → end of track → **end of chapter** (pause + clear at boundary); media keys/OS session wired to the same actions.
 
-**Transport semantics:**
+**Unsupported codecs:** sniff MP4-family containers for sample-entry tags (`alac`, `mp4a`, `ec-3`, `ac-3`) in a bounded head/tail chunk (latin1); a codec is unplayable only if the platform also can't decode it. ALAC on Windows is canonical → **transcode fallback**: bundled/system `ffmpeg -i in -map 0:a:0 -map_metadata 0 -c:a aac -b:a 256k -f mp4 out.m4a`, play the result (tags/lyrics/cover carry over). If FFmpeg is unavailable, show one clear message. **Any engine error while “playing” must reset UI** (paused icon, artwork stops, no stuck playing state); interrupted-play aborts retry once silently.
 
-- Shuffle: random next, never the current track.
-- Repeat cycle: `Off → All (bold) → One (bold + "1" badge) → Off`. Automatic end-of-track honors repeat-one; manual next ignores it. Repeat-all wraps; repeat-off stops at last track (paused icon).
-- ±30s seek clamped to `[0, duration]`; previous = restart if >3s in, else previous track.
-- Speed cycle: `0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2`.
-- Sleep timer cycle: off → 5/10/15/30/45/60 min → end of track → **end of chapter**; pause + auto-clear at the boundary. Pill labels: `5m…60m`, `End`, `Ch. end`.
-- Volume slider + mute toggle (remembers prior volume). Media keys/OS media session (souvlaki or platform APIs) wired to the same actions.
+## 11. Audiobook bookmarks
 
-## 7. Lyrics
+For `.m4b` and long `.mp3`/`.m4a`, keyed by `fileName|size`: save throttled ~10s during playback + on pause/seek/end; skip <5s; **clear within last ~2%** (margin scales 1s–15s) so finished books restart; resume on load only inside margins with toast *“Resumed at H:MM:SS”*. Track the started file explicitly so pause-saves hit the right book. Manual bookmarks (§8.1) share the store.
 
-**Parsers:**
+## 12. Video Creator & export (Phase 4)
 
-- **LRC:** `^\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]\s*(.*)$`. Enhanced word tags `<mm:ss.xx>`: stripped from text, kept as word timings; bracket-less lines starting with a word tag are timed by their first word. Line end = next line start (last +8s); word end = next word start.
-- **TTML:** parse `<p begin end>` (manual XML scan or an XML crate); times are clock (`HH:MM:SS.mmm`, `MM:SS.mmm`) or offsets (`75s`, `1.5m`, `500ms`, `2h`, bare seconds). Word `<span begin end>` timings kept; line text flattened/collapsed.
-- **Source order:** sidecar → embedded tag → online lookup (implement an lrc.red-compatible client: search by title/artist, fetch TTML by ISRC; **cache per normalized `title|artist` key so repeat-one never re-searches**; concurrent identical lookups share one request). **`.m4b`: lookup hard-disabled.**
-
-**Rendering (the centerpiece):** active line sharp/white/bold; distance `d` from active → blur radius ≈ `d` steps and opacity `max(0.2, 1 − 0.16·d)` (sample the web values and tune visually — near lines slightly blurred, far lines heavy). No color highlight. Auto-scroll active line to center; click line → seek. Word-level highlight within the active line when word timings exist.
-
-**Empty states:** no lyrics → centered *"No lyrics found for this track."* in the reader; no track → title *"No Song Playing"*, UP NEXT *"No song"*.
-
-## 8. Chapters + bookmarks
-
-- Chapter model: `(index, title, startMs, endMs)`; end = next start, last = duration. Display **end timestamps as `H:MM:SS`** (e.g. `6:58:32`); transport times may use `M:SS` except in this module, where elapsed/total are also `H:MM:SS`.
-- Sources: embedded atoms (`chpl` in MP4/M4B via `mp4parse` or lofty chapter data), manual timestamp tracklists (`0:00 - Title - Artist` per line), sidecar playlists. **FLAC: extraction hard-disabled** (list stays empty; no FFmpeg run).
-- **Loading state:** extraction is slow (FFmpeg metadata pass). Show spinner + indeterminate bar + skeleton rows + *"Loading chapters… Finding chapters can take a while for large files."* for the whole duration. **Exports/preview must wait for pending extraction** and expand the owning file's chapters — never collapse to one whole-file chapter.
-- Active chapter follows playback position; rows auto-scroll; tap seeks. Per-chapter Loop button sets loop-to-chapter mode.
-- Idle: title **"No Audiobook Playing"**; UP NEXT = **next chapter title** or **"No Chapter"**. Audiobook loaded (`.m4b` or chapters present) → **hide the Lyrics nav item**.
-- Chapters module layout = lyrics module fork (same player column) with the reader replaced by the chapter list; transport additionally shows **−30s/+30s flanking play**, speed pill, sleep pill.
-
-**Bookmarks:** for `.m4b` and long `.mp3`/`.m4a`, persist position keyed by `fileName|size` (JSON file in the app-data dir is fine): save throttled ~10s during playback + on pause/seek/end; skip <5s; **clear within last ~2% (1–15s scaled)** so finished books restart; resume on load only inside margins, toast *"Resumed at H:MM:SS"*.
-
-## 9. Screens / navigation
-
-Top glass nav: **Player · Playlist · Settings · Lyrics · Chapters** (Lyrics hidden for audiobooks, §8). Keyboard: space play/pause, ←/→ ∓10s (or ±30s to match buttons — pick one and document), ↑/↓ volume.
-
-### 9.1 Player (home)
-
-Centered column: circular artwork (~320–420px, thin rim, embedded → folder cover → bundled vinyl fallback), title (bold ~22px) + artist (muted), format badge (uppercase extension in small outlined chip) when known, `UP NEXT` label + next-track line, progress row (elapsed left / total right, thin 4px track, white fill), transport row (shuffle, previous, −30, big white circular play/pause, next, +30, repeat with optional "1" badge) at ~400px wide, bottom row: speed pill, sleep pill, spacer, chapters button, volume icon + slider. Also a slim **Load** entry point (menu/button) opening the unified load dialog (§9.5).
-
-### 9.2 Lyrics (fullscreen module)
-
-Top bar: close (×), immersive-eye toggle, mute. Left player column as §9.1 (plus badge); right synced-lyrics reader (§7). Immersive hides the player column. **Excluded controls (do not add):** translation, download, Auto dropdown, microphone, waveform, edit/pencil, heart/favorite.
-
-### 9.3 Chapters
-
-Lyrics fork (§8): player column + chapter list reader; top bar close/eye/mute; −30/+30 flanking play; speed + sleep pills in the bottom row.
-
-### 9.4 Playlist — "Up next" (full-screen takeover)
-
-Opens covering the **whole window** (slides up). `PLAYBACK` eyebrow (accent, letterspaced) + round close; big **"Up next"** title; subtitle *"See what's playing and what's coming up."* Now-playing card: waveform badge, `NOW PLAYING` label, title + artist + duration. `COMING UP` heading + right-aligned `N tracks · total`. List in a bordered rounded card with **its own scrollbar**: grip handle, zero-padded number, title + artist subtitle, right-aligned duration, ✕ remove; hairline separators. **Grip-drag reorder** (drag starts at the grip only; row moves live on drop; playlist + current index fixed up; post-drag click suppressed). Footer: *"Drag tracks to change their order."* + accent **Add tracks** button. Auto-scroll playing row into view on open/track-change (not on mere re-renders).
-
-### 9.5 Load dialog (unified)
-
-Single **Load** dialog (title exactly "Load"): `IMPORT` eyebrow + round close top-right, subtitle *"Choose where you want to load content from."* Body: **01 / FILES** card with dashed drop-zone (upload badge, "Drag and drop files", primary **Browse files →**), **02 / URL** card (link-icon input + **Load URL** button, hint about direct links/YouTube), **03 / FOLDER** card (folder badge, "Load a folder", **Choose folder →**). Footer: right-aligned **Cancel**. Dragging files *or folders* onto the window or the drop-zone imports recursively (same rules as §5). Mobile/narrow: cards stack.
-
-## 10. Video Creator & export (Phase 4)
-
-- Layouts to port: side-by-side, centered, playlist-panel, minimal, plus thumbnail mode for theme cards. Elements toggles (collection title, song title, artist, artwork, chapter number/title/timestamps/list, current/total time, progress bar, vinyl, tonearm, animations, attribution) — **attribution off by default**.
-- **Lyrics overlay element (opt-in, off by default):** sing-along line pill near the bottom, centered, auto-shrinking font to fit 86% width, semi-transparent dark pill; lines from §7 parsers on the global export timeline.
-- **Export timeline chapters:** a single file with internal chapters expands to those chapters (never one blob chapter); multi-track playlists stay per-track; if extraction is pending, wait for it.
-- **Engines:** (1) **Local FFmpeg primary** — pipe rendered frames (JPEG image2pipe) + uploaded audio to `ffmpeg` libx264 ultrafast/CRF23/2 threads + AAC 160k, faststart MP4, streamed to disk; (2) hardware encode **opt-in only** with a crash warning (some GPU drivers freeze the PC — this bit users before). Software-encode queue pacing stays shallow; encoder errors abort cleanly with a toast, never hang.
+- Layouts: side-by-side, centered, playlist-panel, minimal, plus thumbnail mode for theme cards. Element toggles: collection title, song title, artist, artwork, chapter number/title/timestamps/list, current/total time, progress bar, **lyrics line (opt-in, off by default)**, vinyl, tonearm, animations, attribution (**off by default**).
+- **Lyrics overlay:** centered sing-along line pill near the bottom from timed lyrics (auto-shrinking font to fit ~86% width), only when the element is enabled.
+- **Timeline chapters:** a single file with internal chapters expands to those chapters in the output (never one blob chapter); wait for pending extraction. Multi-track stays per-track.
+- **Engines:** (1) **Local FFmpeg primary** — pipe rendered frames (JPEG image2pipe) + audio to bundled/system `ffmpeg` (libx264 ultrafast/CRF23/2 threads + AAC 160k, faststart MP4) written to disk; (2) hardware encode **opt-in only** with a crash warning (some GPU drivers freeze the PC). Encoder errors abort cleanly with a toast; keep queues shallow.
 - Theme library format-compatible with the web app (JSON themes, favourites, custom editor) — hard requirement.
 
-## 11. Settings (Phase 5)
+## 13. Settings (in More sheet / app prefs — no Settings page)
 
-Show local video · Show lyric player · Show chapters · Show holiday music · Interface appearance (dark/light/auto) · Background blur · **Liquid Glass toggle** (glassmorphism layer; **off by default**, persisted) · UI scale 80–120% · Loop playback (off/all tracks/this track/current chapter) · Language (15 locales; port the strings, default English).
+Show local video · Show lyric player · Show chapters · Holiday music · Interface appearance (dark/light/auto) · Background blur · **Liquid Glass** toggle (glassmorphism layer; **off by default**, persisted) · UI scale 80–120% · Loop playback (off/all tracks/this track/current chapter) · Language (default English; localization is a stretch goal). Chapter-label and cover-shape preferences live in More → Display (§8), not here.
 
-## 12. Phased delivery & exit criteria
+## 14. Phased delivery & exit criteria
 
-- **P0 Foundation:** crate compiles `--release` on Windows/macOS/Linux; themed window; nav between empty pages; fonts load (bundle or rely on system stack). *Done when:* app launches and navigates.
-- **P1 Playback core:** import (§5), tags/cover, queue + grip reorder, transport (§6), unsupported-codec transcode fallback. *Done when:* folder import queues in album order, ALAC plays via transcode on Windows, media keys work.
-- **P2 Lyrics:** §7 rendering + lookup + empty states. *Done when:* sidecar folder shows karaoke auto-scroll matching web behavior.
-- **P3 Chapters + bookmarks:** §8 complete. *Done when:* 20-chapter M4B shows H:MM:SS ends, active tracks playback, resume survives relaunch.
-- **P4 Video Creator:** §10. *Done when:* 10-chapter export with lyrics overlay shows all 10 chapters; hardware path off by default.
-- **P5 Settings/polish/cutover:** §11 + a11y labels, packaging/signing notes. *Done when:* settings persist across restarts at 100/110/125% scale.
+- **P0 Foundation:** compiles `--release` on Windows/macOS/Linux; themed window; nav between empty pages; fonts load. *Done when:* app launches and navigates.
+- **P1 Playback core:** import (§6), tags/cover, Library (§5), Player (§7), More sheet queue/playback (§8), unsupported-codec transcode fallback, media keys. *Done when:* folder import queues in album order, ALAC plays (transcoded) on Windows, grip-drag reorder works.
+- **P2 Lyrics:** §9.1 complete. *Done when:* sidecar folder shows karaoke auto-scroll matching reference behavior.
+- **P3 Chapters + bookmarks:** §9.2 + §11 complete. *Done when:* 20-chapter M4B shows H:MM:SS ends, active tracks playback, resume survives relaunch.
+- **P4 Video Creator:** §12. *Done when:* 10-chapter export with lyrics overlay shows all 10 chapters; hardware path off by default.
+- **P5 Polish:** §13 + a11y labels on all controls; packaging/signing notes.
 
-## 13. Tests
+## 15. Tests
 
-`cargo test --release` must cover: filename parser (numbered/plain), cover ranking, enhanced-LRC word parsing, TTML clock/offset parsing, timestamp tracklist → ends, `H:MM:SS` formatting, bookmark thresholds (save/clear/resume windows scale with duration), repeat cycle order, shuffle-never-current, queue reorder index fixup, internal-chapter expansion math.
+`cargo test --release` must cover: filename parser (numbered/plain), cover ranking, enhanced-LRC word parsing, TTML clock/offset parsing, timestamp tracklist → ends, `H:MM:SS` formatting, bookmark thresholds (scaled margins), repeat cycle order, shuffle-never-current, queue reorder index fixup, internal-chapter expansion math.
 
-## 14. Out of scope
+## 16. Out of scope
 
-YouTube playback/import (web-only), cloud rendering/accounts/telemetry, rewriting the web app (it remains the reference implementation and the self-hostable deployment). Local-first and offline-capable throughout.
+YouTube playback/import (web-only surface), cloud rendering/accounts/telemetry, rewriting the web app (it remains the reference implementation and the self-hostable deployment). Local-first and offline-capable throughout.
