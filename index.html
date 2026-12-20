@@ -71,26 +71,19 @@
             </svg>
         </button>
         <div class="menu-items">
-            <label class="menu-item">
+            <button class="menu-item" id="loadBtn">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none"
                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                     <polyline points="17 8 12 3 7 8"></polyline>
                     <line x1="12" y1="3" x2="12" y2="15"></line>
                 </svg>
-                <span>Load from file</span>
-                <input type="file" id="fileInput"
-                    accept=".mp3,.m4a,.flac,.wav,.wma,.ogg,.oga,.opus,.alac,.aiff,.aif,.m4b,.m4p,.aac,.ac3,.amr,.ape,.wv,.tta,.mpc,.mp2,.mid,.midi,.mod,.s3m,.xm,.it,.mp4,.m4v,.mkv,.mov,.webm,.avi,.wmv,.ts,.mts,.m2ts,.vob,.mpg,.mpeg,.m1v,.m2v,.ogv,.flv,.f4v,.3gp,.3g2,.asf,.rm,.rmvb,.divx,.xvid,.amv,.bik,.nsv,.dvr-ms,.wtv,.mka,.mks,.lrc,.txt,.srt,.vtt,.ass,.ssa"
-                    multiple="">
-            </label>
-            <button class="menu-item" id="loadUrlBtn">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-                </svg>
-                <span>Load from URL</span>
+                <span>Load</span>
             </button>
+            <input type="file" id="fileInput" hidden
+                accept=".mp3,.mp2,.mp1,.m4a,.m4b,.aac,.alac,.flac,.wav,.rf64,.aiff,.aif,.ogg,.oga,.mogg,.opus,.wma,.ac3,.ape,.wv,.tta,.mpc,.qoa,.amr,.3ga,.au,.awb,.act,.dss,.dvf,.gsm,.iklax,.mmf,.msv,.nmf,.ra,.rm,.mid,.midi,.mod,.s3m,.xm,.it,.voc,.vox,.8svx,.sln,.mp4,.m4v,.mkv,.mov,.movpkg,.webm,.avi,.wmv,.ts,.mts,.m2ts,.vob,.mpg,.mpeg,.m1v,.m2v,.ogv,.flv,.f4v,.swf,.3gp,.3g2,.asf,.rmvb,.divx,.xvid,.amv,.bik,.nsv,.dvr-ms,.wtv,.mka,.mks,.lrc,.txt,.srt,.vtt,.ass,.ssa,.ttml"
+                multiple="">
+            <input type="file" id="folderInput" webkitdirectory multiple hidden>
             <button class="menu-item" id="feedbackBtn">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none"
                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -100,7 +93,7 @@
                 </svg>
                 <span>Feedback</span>
             </button>
-            <label class="menu-item" id="installBtn" style="display: none;">
+            <label class="menu-item" id="installBtn" hidden>
                 <span class="icon">⬇️</span>
                 <span data-i18n="installApp">Install App</span>
             </label>
@@ -263,26 +256,60 @@
     <!-- Queue Panel -->
     <div class="queue-panel" id="queuePanel">
         <div class="queue-header">
-            <span class="queue-title">Up Next</span>
-            <span class="queue-count" id="queueCount">0 tracks</span>
-            <button class="queue-close-btn" id="queueCloseBtn">&times;</button>
+            <div class="queue-controls-row">
+                <span class="queue-eyebrow">PLAYBACK</span>
+                <button class="queue-close-btn" id="queueCloseBtn" type="button" aria-label="Close Up next">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </button>
+            </div>
+            <h2 class="queue-title">Up next</h2>
+            <p class="queue-subtitle">See what&rsquo;s playing and what&rsquo;s coming up.</p>
         </div>
-        <div class="drop-zone" id="dropZone">
-            <p class="drop-zone-text">Drop your music files here</p>
-            <button class="drop-zone-browse" id="dropZoneBrowse" type="button">Browse Files</button>
+
+        <section class="queue-now-playing" id="queueNowPlaying">
+            <span class="queue-now-indicator" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2"/></svg>
+            </span>
+            <div class="queue-now-details">
+                <span class="queue-now-label">NOW PLAYING</span>
+                <div class="queue-now-line">
+                    <span class="queue-now-title" id="queueNowTitle">No Song Playing</span>
+                    <span class="queue-now-artist" id="queueNowArtist"></span>
+                    <span class="queue-now-duration" id="queueNowDuration"></span>
+                </div>
+            </div>
+        </section>
+
+        <div class="queue-upcoming">
+            <div class="queue-list-heading">
+                <span class="queue-list-label">COMING UP</span>
+                <span class="queue-count" id="queueCount">0 tracks</span>
+            </div>
+            <div class="drop-zone" id="dropZone">
+                <p class="drop-zone-text">Drop your music files here</p>
+                <button class="drop-zone-browse" id="dropZoneBrowse" type="button">Browse Files</button>
+            </div>
+            <div class="queue-list" id="queueList">
+                <!-- Items injected by JS -->
+            </div>
+            <div class="queue-empty" id="queueEmpty" style="display:none;">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="40" height="40" fill="none"
+                    stroke="currentColor" stroke-width="1.5">
+                    <path d="M9 18V5l12-2v13"></path>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+                <p>Queue is empty</p>
+            </div>
         </div>
-        <div class="queue-list" id="queueList">
-            <!-- Items injected by JS -->
-        </div>
-        <div class="queue-empty" id="queueEmpty" style="display:none;">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="40" height="40" fill="none"
-                stroke="currentColor" stroke-width="1.5">
-                <path d="M9 18V5l12-2v13"></path>
-                <circle cx="6" cy="18" r="3"></circle>
-                <circle cx="18" cy="16" r="3"></circle>
-            </svg>
-            <p>Queue is empty</p>
-        </div>
+
+        <footer class="queue-footer">
+            <span class="queue-footer-hint">Drag tracks to change their order.</span>
+            <button class="queue-add-btn" id="queueAddBtn" type="button">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+                Add tracks
+            </button>
+        </footer>
     </div>
 
     <div class="loading-overlay" style="display: none;">
@@ -292,15 +319,72 @@
 
 
 
-    <div class="modal" id="urlModal">
-        <div class="modal-content">
-            <h2>Load from URL</h2>
-            <input type="text" id="urlInput" placeholder="Enter audio URL, like MP3, FLAC, etc. YouTube playlists, videos, or songs">
-            <p class="url-hint">Supports direct audio URLs plus YouTube videos, playlists, and songs. YouTube Shorts keep their normal link handling.</p>
-            <div class="modal-buttons">
-                <button class="modal-btn" id="urlLoadBtn">Load</button>
-                <button class="modal-btn" id="urlCancelBtn">Cancel</button>
+    <div class="modal" id="loadModal">
+        <div class="modal-content load-dialog">
+            <header class="load-dialog-header">
+                <div class="load-dialog-controls">
+                    <span class="load-eyebrow">IMPORT</span>
+                    <button class="load-close-btn" id="urlCancelBtn" type="button" aria-label="Close Load dialog">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                    </button>
+                </div>
+                <h2 class="load-title">Load</h2>
+                <p class="load-subtitle">Choose where you want to load content from.</p>
+            </header>
+
+            <div class="load-sources">
+                <section class="load-card load-card-files">
+                    <span class="load-card-label">01&nbsp;&nbsp;/&nbsp;&nbsp;FILES</span>
+                    <div class="load-dropzone" id="loadDropZone">
+                        <span class="load-badge" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+                        </span>
+                        <div class="load-dropzone-text">
+                            <span class="load-dropzone-title">Drag and drop files</span>
+                            <span class="load-dropzone-hint">Or browse to select one or more files.</span>
+                        </div>
+                        <button class="load-btn-primary" id="loadBrowseFilesBtn" type="button">
+                            Browse files
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M9 3.5 13.5 8 9 12.5"/></svg>
+                        </button>
+                    </div>
+                </section>
+
+                <div class="load-other-sources">
+                    <section class="load-card">
+                        <span class="load-card-label">02&nbsp;&nbsp;/&nbsp;&nbsp;URL</span>
+                        <div class="load-url-row">
+                            <span class="load-url-field">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                                <input type="text" id="urlInput" placeholder="https://example.com/file">
+                            </span>
+                            <button class="load-btn-secondary" id="urlLoadBtn" type="button">Load URL</button>
+                        </div>
+                        <p class="load-card-hint">Paste a direct link to a file — MP3, FLAC, YouTube videos and playlists all work.</p>
+                    </section>
+
+                    <section class="load-card">
+                        <span class="load-card-label">03&nbsp;&nbsp;/&nbsp;&nbsp;FOLDER</span>
+                        <div class="load-folder-row">
+                            <span class="load-badge load-badge-sm" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                            </span>
+                            <div class="load-folder-text">
+                                <span class="load-folder-title">Load a folder</span>
+                                <span class="load-folder-hint">Select a folder from your device.</span>
+                            </div>
+                        </div>
+                        <button class="load-btn-secondary" id="loadBrowseFolderBtn" type="button">
+                            Choose folder
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M9 3.5 13.5 8 9 12.5"/></svg>
+                        </button>
+                    </section>
+                </div>
             </div>
+
+            <footer class="load-dialog-footer">
+                <button class="load-btn-secondary" id="loadCancelBtn" type="button">Cancel</button>
+            </footer>
         </div>
     </div>
 
@@ -420,14 +504,14 @@
                     <div id="chaptersVinyl" class="lyrics-vinyl" aria-hidden="true"></div>
                     <div class="lyrics-track-meta">
                         <div class="lyrics-track-line">
-                            <span class="lyrics-track-title" id="chaptersTrackTitle">No Song Playing</span>
+                            <span class="lyrics-track-title" id="chaptersTrackTitle">No Audiobook Playing</span>
                             <span class="lyrics-quality" id="chaptersQualityBadge" style="display:none"></span>
                         </div>
                         <div class="lyrics-track-artist" id="chaptersTrackArtist"></div>
                     </div>
                     <div class="lyrics-up-next">
                         <span class="lyrics-up-next-label">UP NEXT</span>
-                        <span class="lyrics-up-next-track" id="chaptersUpNext">No song</span>
+                        <span class="lyrics-up-next-track" id="chaptersUpNext">No Chapter</span>
                     </div>
                     <div class="lyrics-progress-row">
                         <span id="chaptersCurrentTime">0:00:00</span>

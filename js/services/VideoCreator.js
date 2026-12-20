@@ -4,7 +4,7 @@
  * custom theme editor, and the entry point into ExportEngine.
  */
 
-import { VideoComposer } from './VideoComposer.js';
+import { VideoComposer, findActive } from './VideoComposer.js';
 import {
     THEMES, THEME_MAP, DEFAULT_ELEMENTS,
     loadCustomThemes, saveCustomThemes, deleteCustomTheme,
@@ -23,6 +23,7 @@ const ELEMENT_LABELS = [
     ['currentTime', 'Current playback time'],
     ['totalTime', 'Total duration'],
     ['progressBar', 'Progress bar'],
+    ['lyrics', 'Lyrics line (optional)'],
     ['vinyl', 'Vinyl record'],
     ['tonearm', 'Tonearm'],
     ['animations', 'Decorative animations'],
@@ -59,6 +60,8 @@ export class VideoCreator {
         this.aspect = ASPECTS[0];
         this.resolutionIndex = 2; // 1080p
         this.fps = 30;
+        const savedEngine = localStorage.getItem('vinylPlayerExportEngine');
+        this.engine = ['software', 'hardware', 'streaming', 'local'].includes(savedEngine) ? savedEngine : 'software';
         this.customThemes = loadCustomThemes();
         this.selectedCustomId = null;
         this.search = '';
@@ -237,6 +240,15 @@ export class VideoCreator {
                             <span class="vc-label">Background image (optional)</span>
                             <input type="file" id="exportBackgroundInput" accept="image/png,image/jpeg,image/webp">
                         </label>
+                        <div class="vc-field">
+                            <span class="vc-label">Encoder</span>
+                            <div class="vc-segmented" id="vcEngineSeg">
+                                <button data-engine="software" class="active" type="button">Turbo (safe)</button>
+                                <button data-engine="hardware" type="button">Turbo (hardware)</button>
+                                <button data-engine="streaming" type="button">Real-time</button>
+                                <button data-engine="local" type="button">Local FFmpeg</button>
+                            </div>
+                        </div>
                         <div class="vc-field">
                             <span class="vc-label">Resolution</span>
                             <div class="export-resolution-grid vc-resgrid" id="vcResGrid"></div>
@@ -475,13 +487,56 @@ export class VideoCreator {
             img.src = URL.createObjectURL(file);
         });
         this._renderResGrid();
-        const note = document.getElementById('vcEngineNote');
-        const hasWC = typeof VideoEncoder !== 'undefined' && typeof AudioEncoder !== 'undefined';
-        note.textContent = hasWC
-            ? '⚡ Turbo engine available — encodes with hardware acceleration, faster than real time. Falls back automatically if a format is unsupported.'
-            : 'This browser will use real-time recording (WebM). For turbo-speed exports use Chrome or Edge.';
+        const engineSeg = document.getElementById('vcEngineSeg');
+        engineSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.engine === this.engine));
+        engineSeg.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-engine]');
+            if (!btn) return;
+            this.engine = btn.dataset.engine;
+            localStorage.setItem('vinylPlayerExportEngine', this.engine);
+            engineSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+            this._updateEngineNote();
+            this._persistConfig();
+        });
+        this._updateEngineNote();
+        // "Local FFmpeg" only works when served by the dev server with ffmpeg installed.
+        fetch('/api/ffmpeg').then(r => r.json()).then(info => {
+            const localBtn = engineSeg.querySelector('button[data-engine="local"]');
+            if (!localBtn) return;
+            if (!info?.available) {
+                localBtn.disabled = true;
+                localBtn.title = 'Not available — run the app locally with npm run dev and install FFmpeg';
+                if (this.engine === 'local') {
+                    this.engine = 'software';
+                    engineSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.engine === 'software'));
+                    this._updateEngineNote();
+                }
+            } else {
+                localBtn.title = `Local FFmpeg (${info.version || 'available'}) via the dev server`;
+            }
+        }).catch(() => {
+            const localBtn = engineSeg.querySelector('button[data-engine="local"]');
+            if (localBtn) { localBtn.disabled = true; localBtn.title = 'Not available — run the app locally with npm run dev'; }
+        });
         document.getElementById('vcStartExportBtn').addEventListener('click', () => this._startExport());
         document.getElementById('exportModalCloseBtn').addEventListener('click', () => this.close());
+    }
+
+    _updateEngineNote() {
+        const note = document.getElementById('vcEngineNote');
+        if (!note) return;
+        const hasWC = typeof VideoEncoder !== 'undefined' && typeof AudioEncoder !== 'undefined';
+        if (!hasWC) {
+            note.textContent = 'This browser will use real-time recording (WebM). For turbo-speed exports use Chrome or Edge.';
+        } else if (this.engine === 'hardware') {
+            note.textContent = '⚠️ Hardware Turbo uses your GPU encoder and can freeze or crash some PCs/drivers. If exports hang, switch to Turbo (safe).';
+        } else if (this.engine === 'streaming') {
+            note.textContent = 'Real-time recording at playback speed — the gentlest option for your PC. Falls back automatically if a format is unsupported.';
+        } else if (this.engine === 'local') {
+            note.textContent = 'Local FFmpeg (dev server) — frames render in your browser, encoding runs in FFmpeg on this PC. No GPU encoder involved.';
+        } else {
+            note.textContent = '⚡ Turbo (safe) software encoding — faster than real time without overloading your GPU. Falls back automatically if a format is unsupported.';
+        }
     }
 
     _resolutions() {
@@ -520,6 +575,7 @@ export class VideoCreator {
             height: res.height,
             label: res.label,
             fps: this.fps,
+            engine: this.engine || 'software',
             background: document.getElementById('exportBackgroundInput')?.files?.[0] || null,
             config: JSON.parse(JSON.stringify({ ...this.config, theme: { ...this.config.theme } })),
         });
@@ -580,23 +636,39 @@ export class VideoCreator {
         }
         // Tracks get real durations once played/prepared. Until then use a
         // placeholder span per track so the preview still shows the composition.
+        // A single file with internal chapters previews as those chapters
+        // (matching the export), not one whole-file chapter.
         const PLACEHOLDER = 210;
         const chapters = [];
         let t = 0;
+        const internal = (queue.length === 1 && this.player.chapters?.length > 1) ? this.player.chapters : null;
         for (const track of queue) {
             const d = Number(track.duration) || PLACEHOLDER;
-            chapters.push({ title: track.title || 'Untitled', artist: track.author || '', start: t, end: t + d });
+            if (internal) {
+                internal.forEach((ch, ci) => {
+                    chapters.push({
+                        title: ch.title || `Chapter ${ci + 1}`,
+                        artist: track.artist || track.author || '',
+                        start: t + Number(ch.startSeconds || 0),
+                        end: t + (ci + 1 < internal.length ? Number(internal[ci + 1].startSeconds || 0) : d),
+                    });
+                });
+            } else {
+                chapters.push({ title: track.title || 'Untitled', artist: track.author || '', start: t, end: t + d });
+            }
             t += d;
         }
         const current = this.player.playlistManager.getCurrentTrack();
         const idx = Math.max(0, queue.indexOf(current));
         const media = this.player.isVideo ? this.player.localVideo : this.player.localAudio;
+        const globalT = Math.min(t, chapters[idx]?.start + (Number.isFinite(media.currentTime) ? media.currentTime : 0));
+        const activeCh = findActive(chapters, globalT);
         return {
-            title: chapters[idx].title,
-            artist: chapters[idx].artist,
+            title: activeCh ? activeCh.chapter.title : chapters[idx]?.title,
+            artist: activeCh ? activeCh.chapter.artist : chapters[idx]?.artist,
             artworkImg: this.player.albumCoverImg || null,
             chapters,
-            currentTime: Math.min(chapters[idx].start + (Number.isFinite(media.currentTime) ? media.currentTime : 0), t),
+            currentTime: globalT,
             totalTime: t,
         };
     }
@@ -782,9 +854,21 @@ export function buildPlaylistState(player, currentTimeOverride = null) {
     const queue = player.playlistManager.queue;
     const chapters = [];
     let t = 0;
+    const internal = (queue.length === 1 && player.chapters?.length > 1) ? player.chapters : null;
     for (const track of queue) {
         const duration = Number(track.duration) || 0;
-        if (duration > 0) {
+        if (internal) {
+            internal.forEach((ch, ci) => {
+                chapters.push({
+                    title: ch.title || `Chapter ${ci + 1}`,
+                    artist: track.artist || track.author || '',
+                    start: t + Number(ch.startSeconds || 0),
+                    end: t + (ci + 1 < internal.length ? Number(internal[ci + 1].startSeconds || 0) : duration),
+                    track,
+                });
+            });
+            t += duration;
+        } else if (duration > 0) {
             chapters.push({
                 title: track.title || 'Untitled',
                 artist: track.author || '',
@@ -803,7 +887,8 @@ export function buildPlaylistState(player, currentTimeOverride = null) {
         const media = player.isVideo ? player.localVideo : player.localAudio;
         current = chapters[currentIdx] ? chapters[currentIdx].start + (Number.isFinite(media.currentTime) ? media.currentTime : 0) : 0;
     }
-    const active = chapters.length ? Math.min(currentIdx, chapters.length - 1) : -1;
+    const activeChapter = findActive(chapters, Math.min(current, total || 0));
+    const active = activeChapter ? activeChapter.index : -1;
     return {
         title: chapters[active] ? chapters[active].title : 'Song Title',
         artist: chapters[active] ? chapters[active].artist : '',

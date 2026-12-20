@@ -108,6 +108,9 @@ export class VideoComposer {
         else if (layout === 'playlist') this._renderPlaylist(ctx, width, height, state, config, el, colors, time);
         else this._renderMinimal(ctx, width, height, state, config, el, colors, time);
 
+        // ---------- Optional sing-along lyric line (opt-in per export) ----------
+        if (el.lyrics) this._drawLyrics(ctx, width, height, state);
+
         // ---------- Optional attribution (OFF by default) ----------
         if (el.attribution) {
             ctx.fillStyle = 'rgba(255,255,255,.45)';
@@ -116,6 +119,33 @@ export class VideoComposer {
             ctx.textBaseline = 'alphabetic';
             ctx.fillText('Made with Vinyl Player', width - height * 0.02, height - height * 0.018);
         }
+    }
+
+    _drawLyrics(ctx, W, H, state) {
+        const lines = state.lyrics;
+        if (!Array.isArray(lines) || !lines.length) return;
+        const t = Number(state.currentTime) || 0;
+        const line = lines.find(l => t >= l.start && t < l.end);
+        if (!line?.text) return;
+        let fontPx = Math.max(16, H * 0.034);
+        ctx.font = `700 ${fontPx}px ${FONT}`;
+        const maxW = W * 0.86;
+        while (ctx.measureText(line.text).width > maxW && fontPx > 10) {
+            fontPx -= 1;
+            ctx.font = `700 ${fontPx}px ${FONT}`;
+        }
+        const textW = ctx.measureText(line.text).width;
+        const padX = fontPx * 0.7, padY = fontPx * 0.45;
+        const bw = textW + padX * 2, bh = fontPx + padY * 2;
+        const bx = (W - bw) / 2;
+        const by = Math.min(Math.max(H * 0.86 - bh / 2, H * 0.04), H - bh - H * 0.02);
+        ctx.fillStyle = 'rgba(0,0,0,.55)';
+        roundRect(ctx, bx, by, bw, bh, bh / 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(line.text, W / 2, by + bh / 2 + 1);
     }
 
     /* ================= THUMBNAIL (theme cards) ================= */

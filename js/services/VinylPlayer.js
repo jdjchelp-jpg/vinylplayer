@@ -9,23 +9,57 @@ import { YouTubeService } from './YouTubeService.js';
 
 
 // ── Supported file extensions (lowercase, no dots) ──
+// Broad audio-format coverage. The browser element can only natively decode
+// a subset (MP3/AAC/WAV/FLAC/Opus/Vorbis…); anything else it cannot play is
+// detected per-file (see _ensurePlayable) and routed through the dev
+// server's local FFmpeg transcode when available. DRM formats
+// (.aa/.aax/.m4p) and headerless raw audio (.raw/.cda) cannot be decoded by
+// anything here and are rejected with a clear message in handleFileUpload.
 const SUPPORTED_AUDIO = new Set([
-    'mp3','m4a','flac','wav','wma','ogg','oga','opus','alac','aiff','aif',
-    'aac','ac3','ape','wv','tta','mpc','mp2','m4b','m4p',
-    'mid','midi','mod','s3m','xm','it','3ga','aa','aax','amr'
+    'mp3','mp2','mp1','m4a','m4b','m4p','aac','alac','flac','wav','aiff','aif','rf64',
+    'ogg','oga','mogg','opus','wma','ac3','ape','wv','tta','mpc','qoa','amr',
+    '3ga','aa','aax','au','awb','act','dss','dvf','gsm','iklax','mmf','msv','nmf',
+    'ra','rm','mid','midi','mod','s3m','xm','it','voc','vox','8svx','sln','cda','raw'
 ]);
 const SUPPORTED_VIDEO = new Set([
-    'mp4','m4v','mkv','mov','webm','avi','wmv','ts','mts','m2ts',
+    'mp4','m4v','mkv','mov','movpkg','webm','avi','wmv','ts','mts','m2ts',
     'vob','mpg','mpeg','m1v','m2v','ogv','flv','f4v','swf',
     '3gp','3g2','asf','rm','rmvb','divx','xvid','amv','bik',
-    'nsv','dvr-ms','wtv'
+    'nsv','dvr-ms','wtv','mka','mks'
 ]);
+// DRM-protected / headerless: no decoder exists (browser or FFmpeg).
+const UNPLAYABLE_EXTENSIONS = new Set(['aa', 'aax', 'm4p', 'raw', 'cda']);
+// Extensions whose container the browser can demux but whose codec it often
+// cannot decode (lossless/other-codec-in-MP4): sniff + transcode fallback.
+const SNIFF_EXTENSIONS = new Set(['m4a', 'm4b', 'mp4', 'm4v', 'mov', 'movpkg', '3gp', '3g2']);
 const SUPPORTED_EXTENSIONS = new Set([...SUPPORTED_AUDIO, ...SUPPORTED_VIDEO]);
-const LYRIC_EXTENSIONS = new Set(['lrc', 'txt', 'srt', 'vtt', 'ass', 'ssa']);
+const LYRIC_EXTENSIONS = new Set(['lrc', 'txt', 'srt', 'vtt', 'ass', 'ssa', 'ttml']);
+// Sidecar cover images in an album folder (cover.jpg, folder.png, front.webp…):
+// any image format works; preferred base names win over other images.
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'svg']);
+const COVER_PREFERRED_NAMES = ['cover', 'folder', 'front', 'album', 'artwork', 'art'];
 
 export class VinylPlayer {
     constructor() {
         console.log("VinylPlayer constructor started");
+        // Dev-only: the am-lyrics component's fallback providers (Spotify search,
+        // LyricsPlus mirrors, Unison, Genius worker) all fail from localhost with
+        // CORS/404/429 errors that spam the console on every track. Short-circuit
+        // them locally with empty results — they return nothing usable here anyway,
+        // and our own lrc.red lookup (lrc.red host) is unaffected. Production is
+        // untouched (the component may work from the deployed origin).
+        if (['localhost', '127.0.0.1'].includes(location.hostname) && !window.__lyricsProviderGuard) {
+            window.__lyricsProviderGuard = true;
+            const blockedHosts = ['api.spotify.com/v1/search', 'unison.boidu.dev', 'lyricsplus.binimum.org', 'lyricsplus-seven.vercel.app', 'lyricsplus.prjktla.workers.dev', 'lyrics-plus-backend.vercel.app', 'fetch-genius.samidy.workers.dev'];
+            const originalFetch = window.fetch.bind(window);
+            window.fetch = (input, init) => {
+                const url = typeof input === 'string' ? input : (input?.url || '');
+                if (blockedHosts.some(h => url.includes(h))) {
+                    return Promise.resolve(new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } }));
+                }
+                return originalFetch(input, init);
+            };
+        }
         this.playlistManager = new PlaylistManager();
         this.youtubePlayer = null;
         this.isYouTube = false;
@@ -65,9 +99,9 @@ export class VinylPlayer {
             duration: document.getElementById('duration'),
             textTitle: document.querySelector('.text-title'),
             textAuthor: document.querySelector('.text-author'),
-            urlModal: document.getElementById('urlModal'),
+            urlModal: document.getElementById('loadModal'),
             urlInput: document.getElementById('urlInput'),
-            loadUrlBtn: document.getElementById('loadUrlBtn'),
+            loadUrlBtn: document.getElementById('loadBtn'),
             urlLoadBtn: document.getElementById('urlLoadBtn'),
             urlCancelBtn: document.getElementById('urlCancelBtn'),
             notification: document.getElementById('notification'),
@@ -139,7 +173,6 @@ export class VinylPlayer {
             installBtn: document.getElementById('installBtn'),
             exportVideoBtn: document.getElementById('exportVideoBtn'),
             renderModeToggle: document.getElementById('renderModeToggle'),
-            glassModeToggle: document.getElementById('glassModeToggle'),
             oldYouTubeModeToggle: document.getElementById('oldYouTubeModeToggle'),
             // Queue panel
             queuePanel: document.getElementById('queuePanel'),
@@ -317,6 +350,7 @@ export class VinylPlayer {
             e.preventDefault();
             this.deferredPrompt = e;
             if (this.elements.installBtn) {
+                this.elements.installBtn.hidden = false;
                 this.elements.installBtn.style.display = 'flex';
             }
         }, (info) => {
@@ -331,8 +365,6 @@ export class VinylPlayer {
             }
         });
 
-        // Restore Glass Mode from localStorage
-        this.restoreGlassMode();
         const oldYouTubeMode = localStorage.getItem('oldYouTubeMode') === 'true';
         if (this.elements.oldYouTubeModeToggle) this.elements.oldYouTubeModeToggle.checked = oldYouTubeMode;
         document.body.classList.toggle('old-youtube-mode', oldYouTubeMode);
@@ -387,6 +419,24 @@ export class VinylPlayer {
         this.localVideo.addEventListener('ended', () => this.onLocalEnded());
         this.localVideo.addEventListener('timeupdate', () => this.onLocalTimeUpdate());
         this.localVideo.addEventListener('loadedmetadata', () => this.onLocalLoadedMetadata());
+
+        // A media error after 'play' fired (unsupported codec, dead source…)
+        // must reset the UI: otherwise isPlaying stays true forever and the
+        // play button keeps showing "pause" on a silent, sourceless element.
+        const onMediaError = () => {
+            const media = this.isVideo ? this.localVideo : this.localAudio;
+            if (!media.error) return;
+            console.warn('Media error:', media.error.message || media.error.code);
+            this.isPlaying = false;
+            this.stopRotation();
+            this.updatePlayButtonIcon(false);
+            this.updateMediaSessionPlaybackState('paused');
+            if (media.error.code === 4) {
+                this.showNotification('This file could not be played (unsupported format/codec).', 'error');
+            }
+        };
+        this.localAudio.addEventListener('error', onMediaError);
+        this.localVideo.addEventListener('error', onMediaError);
     }
 
     onLocalPlay() {
@@ -404,9 +454,11 @@ export class VinylPlayer {
         this.updatePlayButtonIcon(false);
         // ponytail: sync playback state
         this.updateMediaSessionPlaybackState('paused');
+        this._saveBookmark();
     }
 
     onLocalEnded() {
+        this._saveBookmark();
         if (this._sleepAtEnd) {
             this._sleepAtEnd = false;
             this._sleepAtChapterEnd = false;
@@ -440,6 +492,13 @@ export class VinylPlayer {
         const media = this.isVideo ? this.localVideo : this.localAudio;
         const current = media.currentTime;
         const total = media.duration;
+
+        // Audiobook bookmark: persist position at most every ~10s of playback.
+        // (Also fire shortly after a seek so manual jumps are remembered.)
+        if (this._bookmarkLastSave == null || Math.abs(current - this._bookmarkLastSave) >= 10) {
+            this._bookmarkLastSave = current;
+            this._saveBookmark();
+        }
 
         if (this.elements.progressBar) {
             this.elements.progressBar.value = (current / total) * 100;
@@ -521,6 +580,57 @@ export class VinylPlayer {
             this.elements.duration.textContent = this.formatTime(media.duration);
         }
         if (this.elements.chaptersModal?.style.display === 'flex') this.renderChapters();
+        this._maybeResumeBookmark(media);
+    }
+
+    // Audiobook bookmarks: remember where you left off in .m4b books (and
+    // long-form .mp3/.m4a) and resume there next time the file is loaded.
+    // Keyed by file name+size; cleared near the end so finished books restart.
+    _bookmarkKey(track) {
+        if (!track?.file) return null;
+        const ext = (track.file.name.split('.').pop() || '').toLowerCase();
+        if (!['m4b', 'mp3', 'm4a'].includes(ext)) return null;
+        return `vinylPlayerBookmark:${track.file.name}|${track.file.size}`;
+    }
+
+    _saveBookmark() {
+        try {
+            const track = this._bookmarkTrack || this.playlistManager.getCurrentTrack?.();
+            const key = this._bookmarkKey(track);
+            if (!key) return;
+            const media = this.isVideo ? this.localVideo : this.localAudio;
+            const t = media.currentTime;
+            const d = media.duration;
+            if (!Number.isFinite(t)) return;
+            const hasDuration = Number.isFinite(d) && d > 0;
+            // Only remember positions past the opening seconds…
+            if (t < 5) return;
+            // …and forget them near the end (finished books restart).
+            // Margin scales with duration so short files keep a usable window.
+            const endMargin = hasDuration ? Math.min(15, Math.max(1, d * 0.02)) : 0;
+            if (hasDuration && t >= d - endMargin) {
+                localStorage.removeItem(key);
+                return;
+            }
+            localStorage.setItem(key, String(Math.floor(t)));
+        } catch { /* storage unavailable: bookmarks are best-effort */ }
+    }
+
+    _maybeResumeBookmark(media) {
+        try {
+            const track = this.playlistManager.getCurrentTrack?.();
+            const key = this._bookmarkKey(track);
+            if (!key || !Number.isFinite(media.duration)) return;
+            this._bookmarkTrack = track;
+            const saved = parseFloat(localStorage.getItem(key) || '');
+            const startMargin = Math.min(10, Math.max(1, media.duration * 0.02));
+            // Only resume into the middle of the book (not at the very start,
+            // and not past the end).
+            if (Number.isFinite(saved) && saved > startMargin && saved < media.duration - startMargin) {
+                media.currentTime = saved;
+                this.showNotification(`Resumed at ${this.formatHMS(saved)}`, 'success');
+            }
+        } catch { /* best-effort */ }
     }
 
     setupEventListeners() {
@@ -736,12 +846,11 @@ export class VinylPlayer {
                 this.checkHoliday(); // This handles the logic
             });
         }
-        // URL Loading
+        // Unified Load modal: one dialog, Files / URL / Folder cards in view at once.
         if (this.elements.loadUrlBtn) {
             this.elements.loadUrlBtn.addEventListener('click', () => {
                 this.elements.urlModal.style.display = 'flex';
-                this.elements.urlInput.value = '';
-                this.elements.urlInput.focus();
+                this.elements.menuItems?.classList.remove('active');
             });
         }
 
@@ -754,17 +863,47 @@ export class VinylPlayer {
             });
         }
 
+        const closeLoadModal = () => { this.elements.urlModal.style.display = 'none'; };
         if (this.elements.urlCancelBtn) {
-            this.elements.urlCancelBtn.addEventListener('click', () => {
-                this.elements.urlModal.style.display = 'none';
+            this.elements.urlCancelBtn.addEventListener('click', closeLoadModal);
+        }
+        document.getElementById('loadCancelBtn')?.addEventListener('click', closeLoadModal);
+
+        // Drop zone inside the Files card: folders dropped here expand too.
+        const loadDropZone = document.getElementById('loadDropZone');
+        if (loadDropZone) {
+            loadDropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                loadDropZone.classList.add('is-drag-over');
+            });
+            loadDropZone.addEventListener('dragleave', () => loadDropZone.classList.remove('is-drag-over'));
+            loadDropZone.addEventListener('drop', async (e) => {
+                e.preventDefault();
+                loadDropZone.classList.remove('is-drag-over');
+                const files = await this._collectDroppedFiles(e.dataTransfer);
+                if (files?.length) {
+                    this.handleFileUpload(files);
+                    closeLoadModal();
+                }
             });
         }
+
+        document.getElementById('loadBrowseFilesBtn')?.addEventListener('click', () => this.elements.fileInput?.click());
+        document.getElementById('loadBrowseFolderBtn')?.addEventListener('click', () => document.getElementById('folderInput')?.click());
+        document.getElementById('folderInput')?.addEventListener('change', (e) => {
+            this.handleFileUpload(e.target.files);
+            this.elements.urlModal.style.display = 'none';
+            this.elements.menuItems?.classList.remove('active');
+            e.target.value = '';
+        });
 
         // File Input
         if (this.elements.fileInput) {
             this.elements.fileInput.addEventListener('change', (e) => {
                 this.handleFileUpload(e.target.files);
+                this.elements.urlModal.style.display = 'none';
                 this.elements.menuItems.classList.remove('active');
+                e.target.value = '';
             });
         }
 
@@ -785,11 +924,12 @@ export class VinylPlayer {
                 dragDepth = Math.max(0, dragDepth - 1);
                 if (dragDepth === 0) dropZone.classList.remove('drag-over');
             });
-            dropZone.addEventListener('drop', (e) => {
+            dropZone.addEventListener('drop', async (e) => {
                 e.preventDefault();
                 dragDepth = 0;
                 dropZone.classList.remove('drag-over');
-                if (e.dataTransfer?.files?.length) this.handleFileUpload(e.dataTransfer.files);
+                const files = await this._collectDroppedFiles(e.dataTransfer);
+                if (files?.length) this.handleFileUpload(files);
             });
         }
 
@@ -960,12 +1100,6 @@ export class VinylPlayer {
             });
         }
 
-        // Glass Mode toggle
-        if (this.elements.glassModeToggle) {
-            this.elements.glassModeToggle.addEventListener('change', () => {
-                this.setGlassMode(this.elements.glassModeToggle.checked);
-            });
-        }
         this.elements.oldYouTubeModeToggle?.addEventListener('change', (event) => {
             const enabled = event.target.checked;
             localStorage.setItem('oldYouTubeMode', enabled ? 'true' : 'false');
@@ -977,6 +1111,11 @@ export class VinylPlayer {
         if (this.elements.queueToggleBtn) {
             this.elements.queueToggleBtn.addEventListener('click', () => this.toggleQueuePanel());
         }
+        document.getElementById('queueAddBtn')?.addEventListener('click', () => {
+            this.toggleQueuePanel(false);
+            this.elements.urlModal.style.display = 'flex';
+            this._setLoadTab?.('file');
+        });
         if (this.elements.queueCloseBtn) {
             this.elements.queueCloseBtn.addEventListener('click', () => this.toggleQueuePanel(false));
         }
@@ -1036,55 +1175,213 @@ export class VinylPlayer {
         });
     }
 
+    // Expand dropped folders recursively (drag-drop) into a flat File list,
+    // preserving each file's relative path on `file._relPath` so sidecars can
+    // be matched by full path. Falls back to dataTransfer.files as-is.
+    async _collectDroppedFiles(dataTransfer) {
+        try {
+            const items = [...(dataTransfer?.items || [])].filter(i => i.kind === 'file');
+            if (!items.length || typeof items[0].webkitGetAsEntry !== 'function') {
+                return dataTransfer?.files ? [...dataTransfer.files] : [];
+            }
+            const out = [];
+            const walk = async (entry, prefix) => {
+                if (entry.isFile) {
+                    const file = await new Promise((res, rej) => entry.file(res, rej));
+                    try { file._relPath = prefix ? `${prefix}/${file.name}` : file.name; } catch { /* frozen File in some browsers */ }
+                    out.push(file);
+                } else if (entry.isDirectory) {
+                    const reader = entry.createReader();
+                    let batch;
+                    do {
+                        batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+                        for (const child of batch) await walk(child, prefix ? `${prefix}/${entry.name}` : entry.name);
+                    } while (batch.length);
+                }
+            };
+            for (const item of items) {
+                const entry = item.webkitGetAsEntry?.();
+                if (entry) await walk(entry, '');
+                else if (item.getAsFile) { const f = item.getAsFile(); if (f) out.push(f); }
+            }
+            return out.length ? out : (dataTransfer?.files ? [...dataTransfer.files] : []);
+        } catch {
+            return dataTransfer?.files ? [...dataTransfer.files] : [];
+        }
+    }
+
+    // Apply a folder sidecar cover image (cover.jpg/folder.png/…) when the
+    // track has no embedded art. Runs before jsmediatags onSuccess, so an
+    // embedded picture still replaces it; onError keeps the sidecar.
+    _applyFolderCover(track) {
+        const file = track?.coverFile;
+        if (!file || !this.playlistManager.getCurrentTrack || this.playlistManager.getCurrentTrack() !== track) return;
+        try {
+            const objectUrl = URL.createObjectURL(file);
+            if (track.artworkUrl) { try { URL.revokeObjectURL(track.artworkUrl); } catch { } }
+            if (track.artworkThumbUrl) { try { URL.revokeObjectURL(track.artworkThumbUrl); } catch { } }
+            track.artworkUrl = objectUrl;
+            track.artworkThumbUrl = null;
+            this._makeThumbFromBlob(file).then(thumb => {
+                if (thumb && this.playlistManager.getCurrentTrack() === track) {
+                    track.artworkThumbUrl = thumb;
+                    this.updateMediaSession({
+                        title: this.elements.textTitle.textContent,
+                        author: this.elements.textAuthor.textContent,
+                        cover: thumb,
+                        thumbUrl: thumb
+                    });
+                }
+            }).catch(() => { });
+            this.elements.vinylCover.style.backgroundImage = `url('${objectUrl}')`;
+            if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = `url('${objectUrl}')`;
+            if (this.elements.chaptersVinyl) this.elements.chaptersVinyl.style.backgroundImage = `url('${objectUrl}')`;
+            this.elements.vinylCover.classList.add('has-track-cover');
+            const img = new Image();
+            img.crossOrigin = 'Anonymous';
+            img.src = objectUrl;
+            this.albumCoverImg = img;
+            this.updateMediaSession({
+                title: track.title,
+                author: this.elements.textAuthor.textContent,
+                cover: objectUrl,
+                thumbUrl: track.artworkThumbUrl
+            });
+        } catch { /* invalid image: keep the grooved-vinyl fallback */ }
+    }
+
+    async _makeThumbFromBlob(blob) {
+        const bmp = await createImageBitmap(blob);
+        const small = document.createElement('canvas');
+        const scale = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+        small.width = Math.max(1, Math.round(bmp.width * scale));
+        small.height = Math.max(1, Math.round(bmp.height * scale));
+        small.getContext('2d').drawImage(bmp, 0, 0, small.width, small.height);
+        return URL.createObjectURL(await new Promise(r => small.toBlob(r, 'image/jpeg', 0.85)));
+    }
+
+    // Parse "01 - Artist - Song Name" style filenames (any audio extension):
+    // leading track number, then artist, then title. Falls back to the raw
+    // base name when the pattern doesn't match.
+    _parseTrackFilename(fileName) {
+        const base = fileName.replace(/\.[^.]+$/, '');
+        const m = base.match(/^\s*(\d{1,3})\s*[-–—]\s*(.+?)\s*[-–—]\s*(.+)$/);
+        if (m) {
+            return { trackNumber: parseInt(m[1], 10), artist: m[2].trim(), title: m[3].trim() };
+        }
+        return { trackNumber: null, artist: null, title: base.trim() };
+    }
+
     async handleFileUpload(files) {
         if (!files || files.length === 0) return;
 
         const rejectedFiles = [];
+        const drmFiles = [];
         const newTracks = [];
-        const lyricFiles = new Map();
+        const lyricFiles = new Map(); // full relative path (lowercase, no ext) -> lyric file
+        const lyricByBase = new Map(); // bare basename (lowercase, no ext) -> lyric file
+        const coverByDir = new Map(); // folder (lowercase) -> cover image {file, rank}
         const existingKeys = new Set(
             this.playlistManager.queue
                 .filter(t => t.file)
-                .map(t => `${t.file.name}|${t.file.size}`)
+                .map(t => `${t.file.webkitRelativePath || t.file.name}|${t.file.size}`)
         );
 
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
             const ext = file.name.split('.').pop().toLowerCase();
+            const relPath = file.webkitRelativePath || file._relPath || file.name;
+            const relBase = relPath.replace(/\.[^.]+$/, '').toLowerCase();
+            const baseOnly = relBase.split('/').pop();
 
             if (LYRIC_EXTENSIONS.has(ext)) {
-                const base = file.name.replace(/\.[^.]+$/, '').toLowerCase();
-                lyricFiles.set(base, file);
+                lyricFiles.set(relBase, file);
+                if (!lyricByBase.has(baseOnly)) lyricByBase.set(baseOnly, file);
                 continue;
             }
 
-            if (!SUPPORTED_EXTENSIONS.has(ext)) {
-                rejectedFiles.push(file.name);
+            // Album cover sidecar: an image sitting in the same folder as the
+            // tracks. Preferred names (cover/folder/front/album/artwork/art)
+            // outrank any other image; the best-ranked one wins per folder.
+            if (IMAGE_EXTENSIONS.has(ext) || (file.type || '').startsWith('image/')) {
+                const dir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')).toLowerCase() : '';
+                const baseName = baseOnly.replace(/\.[^.]+$/, '');
+                const prefIndex = COVER_PREFERRED_NAMES.indexOf(baseName);
+                const rank = prefIndex >= 0 ? prefIndex : COVER_PREFERRED_NAMES.length;
+                const existing = coverByDir.get(dir);
+                if (!existing || rank < existing.rank) coverByDir.set(dir, { file, rank });
+                continue;
+            }
+
+            if (!SUPPORTED_EXTENSIONS.has(ext) || UNPLAYABLE_EXTENSIONS.has(ext)) {
+                // DRM (Audible .aa/.aax, Apple .m4p) can never play outside its
+                // own app — say so specifically instead of a generic reject.
+                if (['aa', 'aax', 'm4p'].includes(ext)) drmFiles.push(file.name);
+                else rejectedFiles.push(file.name);
                 continue;
             }
 
             // Prevent accidental duplicate imports (same name AND size)
-            const key = `${file.name}|${file.size}`;
+            const key = `${relPath}|${file.size}`;
             if (existingKeys.has(key)) continue;
             existingKeys.add(key);
 
             const isVideo = SUPPORTED_VIDEO.has(ext) || file.type.startsWith('video/');
-            const displayName = file.name.replace(/\.[^.]+$/, '');
+            const parsed = this._parseTrackFilename(file.name);
+            const relDir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')) : '';
 
             newTracks.push({
-                title: displayName,
+                title: parsed.title,
+                ...(parsed.artist ? { artist: parsed.artist } : {}),
+                ...(parsed.trackNumber != null ? { trackNumber: parsed.trackNumber } : {}),
+                ...(relDir ? { folder: relDir } : {}),
                 isVideo: isVideo,
                 isLocal: true,
                 file: file
             });
         }
 
-        // Sidecar lyrics are attached by matching the audio/video filename.
+        // Folder imports come back in pick order; sort album tracks by their
+        // parsed track number so 01, 02, 03… stay in album order.
+        newTracks.sort((a, b) => {
+            const an = a.trackNumber ?? Number.MAX_SAFE_INTEGER;
+            const bn = b.trackNumber ?? Number.MAX_SAFE_INTEGER;
+            return an - bn || a.title.localeCompare(b.title);
+        });
+
+        // Sidecar lyrics are attached by matching the full relative path
+        // (same folder + same base name), falling back to a bare-basename
+        // match, then to a lone lyric file.
         newTracks.forEach(track => {
-            const sidecar = lyricFiles.get(track.title.toLowerCase());
-            const fallback = lyricFiles.size === 1 ? [...lyricFiles.values()][0] : null;
+            const relPath = track.file.webkitRelativePath || track.file._relPath || track.file.name;
+            const relBase = relPath.replace(/\.[^.]+$/, '').toLowerCase();
+            const baseOnly = relBase.split('/').pop();
+            const sidecar = lyricFiles.get(relBase) || lyricByBase.get(baseOnly);
+            const fallback = lyricFiles.size === 1 && newTracks.length === 1 ? [...lyricFiles.values()][0] : null;
             if (sidecar || fallback) track.lyricsFile = sidecar || fallback;
         });
+
+        // Album cover sidecars: attach the folder's cover image (if any) so
+        // tracks without embedded art show it. Embedded art still wins.
+        newTracks.forEach(track => {
+            const relPath = track.file.webkitRelativePath || track.file._relPath || track.file.name;
+            const dir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')).toLowerCase() : '';
+            const cover = coverByDir.get(dir);
+            if (cover?.file) track.coverFile = cover.file;
+        });
+
+        // A lone cover image (no audio in the same drop) becomes the current
+        // track's album cover instead of vanishing silently.
+        if (coverByDir.size && newTracks.length === 0 && !lyricFiles.size) {
+            const current = this.playlistManager.getCurrentTrack();
+            const cover = [...coverByDir.values()].sort((a, b) => a.rank - b.rank)[0];
+            if (current && cover?.file) {
+                current.coverFile = cover.file;
+                this._applyFolderCover(current);
+                this.showNotification('Album cover updated', 'success');
+                return;
+            }
+        }
 
         // Lyrics can be added after the track is already playing. Keep the
         // current song in place and attach the new sidecar instead of treating
@@ -1101,6 +1398,10 @@ export class VinylPlayer {
             }
         }
 
+        if (drmFiles.length > 0) {
+            const names = drmFiles.length <= 2 ? drmFiles.join(', ') : `${drmFiles[0]} and ${drmFiles.length - 1} more`;
+            this.showNotification(`DRM-protected file${drmFiles.length > 1 ? 's' : ''} can't be played (${names}). Audible/Apple DRM only plays in its own app.`, 'error');
+        }
         if (rejectedFiles.length > 0) {
             const names = rejectedFiles.length <= 3
                 ? rejectedFiles.join(', ')
@@ -1341,6 +1642,47 @@ export class VinylPlayer {
         this.isVideo = track.isVideo;
         this.currentFile = track.file || null; // for FFmpeg operations
 
+        // Unsupported codec (e.g. ALAC in .m4a/.m4b/.mp4, or other codecs this
+        // browser cannot decode): Chromium has no ALAC decoder (element or
+        // WebCodecs), so play() fails with DEMUXER_ERROR_NO_SUPPORTED_STREAMS
+        // / "no supported sources" no matter what URL we hand it. canPlayType
+        // only says what the browser COULD play, not what's in the file, so
+        // sniff the container for the codec signature instead. When served by
+        // the dev server, fall back to a local FFmpeg AAC transcode;
+        // otherwise say so clearly.
+        if (track.file && SNIFF_EXTENSIONS.has((track.file.name.split('.').pop() || '').toLowerCase())) {
+            try {
+                const probe = document.createElement(track.isVideo ? 'video' : 'audio');
+                const hasUnplayableCodec = await this._sniffUnplayableCodec(track.file, probe);
+                if (hasUnplayableCodec) {
+                    const transcoded = await this._tryLocalTranscode(track);
+                    if (!transcoded) {
+                        this.showNotification('This browser cannot decode this file\'s audio codec. Convert it to AAC/MP3, run via npm run dev for auto-transcode, or open it in Safari/Firefox.', 'error');
+                        console.warn('Unsupported codec for:', track.file.name);
+                        return;
+                    }
+                }
+            } catch { /* sniff unavailable: fall through to normal play attempt */ }
+        }
+
+        // A previously revoked/emptied blob URL (e.g. after cleanupTrack)
+        // must be recreated, or the element loads nothing ("no supported
+        // source was found") while the UI still shows the track. A blob:
+        // string can also be dead already (revoked elsewhere), so verify it
+        // actually resolves before trusting it.
+        if (track.file && (!track.source || !track.source.startsWith('blob:'))) {
+            track.source = URL.createObjectURL(track.file);
+            track.id = track.source;
+        } else if (track.file && track.source.startsWith('blob:')) {
+            try {
+                const head = await fetch(track.source, { method: 'GET', headers: { Range: 'bytes=0-0' } });
+                if (!head.ok && head.status !== 206) throw new Error('dead blob url');
+            } catch {
+                track.source = URL.createObjectURL(track.file);
+                track.id = track.source;
+            }
+        }
+
         // Hide video containers for audio-only local files
         if (this.isVideo) {
             this.localVideo.src = track.source;
@@ -1349,21 +1691,22 @@ export class VinylPlayer {
             const vt = document.getElementById('vinylTrack');
             if (vt) vt.classList.remove('hidden-media');
             this.elements.container.classList.remove('audio-mode-active');
-            this.localVideo.play();
+            this._playMedia(this.localVideo);
         } else {
             this.localAudio.src = track.source;
             this.localVideo.classList.add('hidden-media');
             const vt = document.getElementById('vinylTrack');
             if (vt) vt.classList.add('hidden-media');
             this.elements.container.classList.add('audio-mode-active');
-            this.localAudio.play();
+            this._playMedia(this.localAudio);
         }
 
         this.updateTrackInfo(track);
         this.loadChapters(track);
         this.showNotification(translations[this.currentLang].playingTrack, "success");
 
-        this.renderQueue(); // refresh active highlight
+        this._queueScrollToActive = true;
+        this.renderQueue(); // refresh active highlight + scroll to playing track
 
         // Re-apply current playback speed to new track
         if (this.elements.speedSelect) {
@@ -1378,12 +1721,20 @@ export class VinylPlayer {
     // Extracted chapter logic
     loadChapters(track) {
         this.chapters = [];
+        this._chaptersTrackFile = track.file || null;
+        this._chaptersPromise = null;
         // FFmpeg extraction can take a long time on large files: say so up front
         // (persistent loading row in the chapters panel + a toast), not silence.
         this._chaptersLoading = !!track.file;
         this.renderChapters();
         this.updateLyricsNavVisibility(track);
         this.updateChapterPill(null);
+        if (track.file && this.isFlacTrack(track)) {
+            // FLAC files never get chapters here (no extraction, empty list).
+            this._chaptersLoading = false;
+            this.renderChapters();
+            return;
+        }
         if (track.file) {
             // Cache extraction per file so replays / re-selecting the same
             // track don't re-run the whole FFmpeg/MP4Box parse.
@@ -1395,6 +1746,7 @@ export class VinylPlayer {
                 this._chapterExtractionCache.set(key, promise);
                 this.showNotification('Finding chapters… this may take a while for large files.', 'success');
             }
+            this._chaptersPromise = promise;
             promise
                 .then(chapters => {
                     // Filter out ghost single chapters (e.g. auto-generated WebM "Chapter 1")
@@ -1422,13 +1774,94 @@ export class VinylPlayer {
         }
     }
 
+    // Detect an audio codec the browser cannot decode inside an MP4-family
+    // container. Sample-entry tags ('alac', 'mp4a', …) appear in the moov
+    // box, so scan a bounded head/tail chunk as latin1. A tag only counts as
+    // unplayable when canPlayType also rejects that codec — AAC ('mp4a')
+    // files are left alone on browsers that support them.
+    async _sniffUnplayableCodec(file, probe) {
+        try {
+            const CHUNK = 1024 * 1024;
+            const readText = async (blob) => new TextDecoder('latin1').decode(await blob.arrayBuffer());
+            let text = await readText(file.slice(0, CHUNK));
+            if (file.size > CHUNK) text += await readText(file.slice(file.size - CHUNK));
+            const candidates = [
+                ['alac', 'audio/mp4; codecs="alac"'],
+                ['ec-3', 'video/mp4; codecs="ec-3"'],
+                ['ac-3', 'video/mp4; codecs="ac-3"'],
+                ['mp4a', null], // AAC: only unplayable if canPlayType rejects it
+            ];
+            for (const [tag, mime] of candidates) {
+                if (!text.includes(tag)) continue;
+                const playable = mime
+                    ? probe.canPlayType(mime) !== ''
+                    : (probe.canPlayType('audio/mp4; codecs="mp4a.40.2"') !== '' || probe.canPlayType('video/mp4; codecs="mp4a.40.2"') !== '');
+                if (!playable) return true;
+            }
+            return false;
+        } catch {
+            return false;
+        }
+    }
+
+    // Transcode via the dev server's local FFmpeg (POST /api/transcode) and
+    // swap track.source to the AAC result. Returns true on success.
+    async _tryLocalTranscode(track) {
+        try {
+            const info = await (await fetch('/api/ffmpeg')).json().catch(() => null);
+            if (!info?.available) return false;
+            this.showNotification('Transcoding with local FFmpeg…', 'success');
+            const jobId = (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(16).slice(2)).slice(0, 16);
+            const res = await fetch(`/api/transcode?job=${jobId}&name=${encodeURIComponent(track.file.name)}`, {
+                method: 'POST', body: track.file,
+            });
+            if (!res.ok) return false;
+            const blob = await res.blob();
+            if (!blob.size) return false;
+            if (track.source && track.source.startsWith('blob:')) URL.revokeObjectURL(track.source);
+            track.source = URL.createObjectURL(blob);
+            track.id = track.source;
+            track._transcoded = true;
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     play() {
         if (this.isYouTube) {
             this.youtubePlayer?.command('playVideo');
             return;
         }
         const media = this.isVideo ? this.localVideo : this.localAudio;
-        media.play();
+        this._playMedia(media);
+    }
+
+    // play() returns a promise; an unhandled rejection (no supported source,
+    // interrupted by a new load, ...) surfaces as an uncaught error and the UI
+    // keeps showing "playing". Handle it: log it and notify the user.
+    _playMedia(media, retried = false) {
+        try {
+            const p = media.play();
+            if (p && typeof p.catch === 'function') {
+                p.catch((err) => {
+                    // play() was interrupted by a new load()/pause() — expected
+                    // when skipping tracks fast; retry once, then stay quiet.
+                    if (err && err.name === 'AbortError' && !retried && media.src) {
+                        this._playMedia(media, true);
+                        return;
+                    }
+                    console.warn('Playback blocked/failed:', err);
+                    if (err && err.name === 'NotSupportedError') {
+                        this.showNotification('Could not play this file — unsupported format or missing source.', 'error');
+                    } else if (err && err.name === 'NotAllowedError') {
+                        this.showNotification('Playback was blocked. Press play to start.', 'error');
+                    }
+                });
+            }
+        } catch (err) {
+            console.warn('Playback failed:', err);
+        }
     }
 
     pause() {
@@ -1585,11 +2018,15 @@ export class VinylPlayer {
         const e = this.elements;
         if (!e.chaptersModal || !e.lyricsTrackTitle) return;
         const copyText = (from, to) => { if (from && to && to.textContent !== from.textContent) to.textContent = from.textContent; };
-        copyText(e.lyricsTrackTitle, e.chaptersTrackTitle);
+        if (e.chaptersTrackTitle) {
+            e.chaptersTrackTitle.textContent = e.lyricsTrackTitle?.textContent === 'No Song Playing'
+                ? 'No Audiobook Playing'
+                : (e.lyricsTrackTitle?.textContent || '');
+        }
         copyText(e.lyricsTrackArtist, e.chaptersTrackArtist);
         const nextChapter = this.chapters?.[this.currentChapterIndex + 1];
         if (e.chaptersUpNext) {
-            e.chaptersUpNext.textContent = nextChapter ? (nextChapter.title || `Chapter ${this.currentChapterIndex + 2}`) : 'No song';
+            e.chaptersUpNext.textContent = nextChapter ? (nextChapter.title || `Chapter ${this.currentChapterIndex + 2}`) : 'No Chapter';
         }
         if (e.lyricsQualityBadge && e.chaptersQualityBadge) {
             e.chaptersQualityBadge.textContent = e.lyricsQualityBadge.textContent;
@@ -1699,16 +2136,6 @@ export class VinylPlayer {
         if (this.elements.navPlayerBtn) this.elements.navPlayerBtn.textContent = track.title;
         this.elements.textAuthor.textContent = "Local File";
         if (this.elements.amLyrics) {
-            if (this.isM4bTrack(track)) {
-                // M4B audiobooks: never search for lyrics (component or lrc.red).
-                this.elements.amLyrics.removeAttribute('song-title');
-                this.elements.amLyrics.removeAttribute('song-artist');
-                this.elements.amLyrics.removeAttribute('query');
-            } else {
-                this.elements.amLyrics.setAttribute('song-title', track.title || '');
-                this.elements.amLyrics.setAttribute('song-artist', track.artist || '');
-                this.elements.amLyrics.setAttribute('query', `${track.title || ''} ${track.artist || ''}`.trim());
-            }
             // Song already found on lrc.red earlier: reuse it instead of finding it again.
             const cachedTtml = !this.isM4bTrack(track) && (track.amLyricsTtml || this._lrcRedCache.get(this.lrcRedKey(track.title, track.artist)));
             if (cachedTtml) {
@@ -1717,13 +2144,25 @@ export class VinylPlayer {
                 this.elements.amLyrics.style.display = 'block';
                 this.elements.lyricsContent.style.display = 'none';
                 this.elements.lyricsToggle.style.display = 'block';
+            } else if (!track.file && !this.isM4bTrack(track)) {
+                // No local file (URL/YouTube): let the component fetch lyrics itself.
+                this._setAmLyricsAttrs(track);
+            } else {
+                // File tracks are looked up by us below (embedded/sidecar/lrc.red);
+                // don't trigger the component's own provider search (broken
+                // CORS/404/429 endpoints) unless our lookup fails. M4B: never.
+                this.elements.amLyrics.removeAttribute('song-title');
+                this.elements.amLyrics.removeAttribute('song-artist');
+                this.elements.amLyrics.removeAttribute('query');
             }
         }
-        // Use the grooved vinyl artwork for tracks without embedded cover art.
-        // Embedded artwork below still replaces this fallback when available.
+        // Use the grooved vinyl artwork for tracks without embedded cover art,
+        // unless the album folder shipped a cover image (cover.jpg etc.) —
+        // that sidecar is applied here; embedded art below still wins.
         this.elements.vinylCover.style.backgroundImage = "url('images/vinyl.png')";
         if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = "url('images/vinyl.png')";
         this.elements.vinylCover.classList.remove('has-track-cover');
+        this._applyFolderCover(track);
 
         this.updateDesc(this.elements.textAuthor.textContent, track.title);
 
@@ -1735,7 +2174,7 @@ export class VinylPlayer {
 
         if (track.file) {
             jsmediatags.read(track.file, {
-                onSuccess: (tag) => {
+                onSuccess: async (tag) => {
                     const tags = tag.tags;
                     if (tags.title) this.elements.textTitle.textContent = tags.title;
                     if (tags.artist) this.elements.textAuthor.textContent = tags.artist;
@@ -1746,18 +2185,29 @@ export class VinylPlayer {
                     let base64 = null;
                     if (tags.picture) {
                         const { data, format } = tags.picture;
-                        let base64String = "";
-                        for (let i = 0; i < data.length; i++) {
-                            base64String += String.fromCharCode(data[i]);
-                        }
-                        base64 = "data:" + format + ";base64," + window.btoa(base64String);
-                        this.elements.vinylCover.style.backgroundImage = `url('${base64}')`;
-                        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = `url('${base64}')`;
+                        const bytes = new Uint8Array(data.length);
+                        for (let i = 0; i < data.length; i++) bytes[i] = data[i];
+                        const blob = new Blob([bytes], { type: format || 'image/jpeg' });
+                        const objectUrl = URL.createObjectURL(blob);
+                        base64 = objectUrl;
+                        // Keep a small copy for Media Session (data URLs hit URL length limits).
+                        track.artworkUrl = objectUrl;
+                        try {
+                            const bmp = await createImageBitmap(blob);
+                            const small = document.createElement('canvas');
+                            const scale = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+                            small.width = Math.max(1, Math.round(bmp.width * scale));
+                            small.height = Math.max(1, Math.round(bmp.height * scale));
+                            small.getContext('2d').drawImage(bmp, 0, 0, small.width, small.height);
+                            track.artworkThumbUrl = URL.createObjectURL(await new Promise(r => small.toBlob(r, 'image/jpeg', 0.85)));
+                        } catch { /* fall back to the full-size object URL below */ }
+                        this.elements.vinylCover.style.backgroundImage = `url('${objectUrl}')`;
+                        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = `url('${objectUrl}')`;
                         this.elements.vinylCover.classList.add('has-track-cover');
                         // Set albumCoverImg for canvas export
                         this.albumCoverImg = new Image();
                         this.albumCoverImg.crossOrigin = "Anonymous";
-                        this.albumCoverImg.src = base64;
+                        this.albumCoverImg.src = objectUrl;
                     }
 
                     if (tags.lyrics) {
@@ -1772,17 +2222,25 @@ export class VinylPlayer {
                     }
 
                     if (!track.lyricsText && !tags.lyrics) {
-                        this.loadLrcRedLyrics(this.elements.textTitle.textContent, this.elements.textAuthor.textContent, track);
+                        this.loadLrcRedLyrics(this.elements.textTitle.textContent, this.elements.textAuthor.textContent, track).then(found => {
+                            if (!found && this.playlistManager.getCurrentTrack() === track) {
+                                this._setAmLyricsAttrs(track, this.elements.textTitle.textContent, this.elements.textAuthor.textContent);
+                            }
+                        });
                     }
 
                     // ponytail: update media session with extracted tags
                     this.updateMediaSession({
                         title: this.elements.textTitle.textContent,
                         author: this.elements.textAuthor.textContent,
-                        cover: base64
+                        cover: track.artworkThumbUrl || base64,
+                        thumbUrl: track.artworkThumbUrl || null
                     });
                 },
-                onError: (error) => console.log('Error reading tags:', error)
+                onError: (error) => {
+                    console.log('Error reading tags:', error);
+                    if (!track.lyricsText && this.playlistManager.getCurrentTrack() === track) this._setAmLyricsAttrs(track);
+                }
             });
         }
         this.syncLyricsEmptyState();
@@ -1790,15 +2248,41 @@ export class VinylPlayer {
     }
 
     parseLyrics(text) {
+        const ttmlLines = this._parseTtmlLyrics(text);
+        if (ttmlLines) return ttmlLines;
         const lines = [];
         const lrc = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/;
         const subtitle = /(?:\d{2}:)?\d{2}:\d{2}[,.]\d{3}\s*-->\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{3}/;
         const rows = String(text || '').replace(/\r/g, '').split('\n');
+        // Enhanced LRC: word-level <mm:ss.xx> tags inside a line. Strip them
+        // from the text, keep per-word timings for TTML span generation.
+        const parseWords = (rawText) => {
+            const wordTag = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
+            const matches = [...rawText.matchAll(wordTag)];
+            if (!matches.length) return null;
+            const words = [];
+            matches.forEach((mm, idx) => {
+                const wordEnd = matches[idx + 1]?.index ?? rawText.length;
+                const wordText = rawText.slice(mm.index + mm[0].length, wordEnd).trim();
+                if (!wordText) return;
+                const fraction = String(mm[3] || '0').padEnd(3, '0');
+                words.push({ time: Number(mm[1]) * 60 + Number(mm[2]) + Number(fraction) / 1000, text: wordText });
+            });
+            return words;
+        };
         rows.forEach(row => {
             const match = row.match(lrc);
             if (match) {
                 const fraction = String(match[3] || '0').padEnd(3, '0');
-                lines.push({ time: Number(match[1]) * 60 + Number(match[2]) + Number(fraction) / 1000, text: match[4].trim() });
+                const time = Number(match[1]) * 60 + Number(match[2]) + Number(fraction) / 1000;
+                const words = parseWords(match[4]);
+                lines.push(words ? { time, text: words.map(w => w.text).join(' '), words } : { time, text: match[4].trim() });
+                return;
+            }
+            // No bracket timestamp: line may still start with a word tag.
+            const words = parseWords(row);
+            if (words?.length) {
+                lines.push({ time: words[0].time, text: words.map(w => w.text).join(' '), words });
                 return;
             }
             if (subtitle.test(row)) {
@@ -1812,10 +2296,73 @@ export class VinylPlayer {
         return lines.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
     }
 
+    // TTML timed lyrics: <p begin=".." end=".."> with clock (HH:MM:SS.mmm /
+    // MM:SS.mmm) or offset (12.5s / 1.5m / 500ms) times. Word-level <span>
+    // timings are flattened into each line's text. Returns null when the
+    // input is not TTML, so LRC/SRT parsing below still applies.
+    _parseTtmlLyrics(text) {
+        const raw = String(text || '');
+        if (!/<tt[\s>]/.test(raw) || typeof DOMParser === 'undefined') return null;
+        let doc;
+        try {
+            doc = new DOMParser().parseFromString(raw, 'image/svg+xml');
+        } catch { return null; }
+        if (!doc || doc.querySelector('parsererror')) return null;
+        const parseTime = (value) => {
+            if (!value) return null;
+            const s = value.trim();
+            let m = /^(\d+):(\d{2}):(\d{2})(?:[.:](\d+))?$/.exec(s);
+            if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + (m[4] ? parseFloat('0.' + m[4]) : 0);
+            m = /^(\d+):(\d{2})(?:[.:](\d+))?$/.exec(s);
+            if (m) return Number(m[1]) * 60 + Number(m[2]) + (m[3] ? parseFloat('0.' + m[3]) : 0);
+            m = /^([\d.]+)(h|ms|m|s)$/.exec(s);
+            if (m) {
+                const n = parseFloat(m[1]);
+                return m[2] === 'h' ? n * 3600 : m[2] === 'm' ? n * 60 : m[2] === 'ms' ? n / 1000 : n;
+            }
+            const n = parseFloat(s);
+            return Number.isFinite(n) ? n : null;
+        };
+        const lines = [];
+        const paragraphs = doc.getElementsByTagName('p');
+        for (const p of paragraphs) {
+            const time = parseTime(p.getAttribute('begin'));
+            if (time == null) continue;
+            const text = (p.textContent || '').trim().replace(/\s+/g, ' ');
+            if (!text) continue;
+            const line = { time, text };
+            // Word-level <span begin> timings, when present, become karaoke words.
+            const words = [];
+            for (const span of p.getElementsByTagName('span')) {
+                const wordTime = parseTime(span.getAttribute('begin'));
+                const wordText = (span.textContent || '').trim();
+                if (wordTime != null && wordText) words.push({ time: wordTime, text: wordText });
+            }
+            if (words.length > 1) line.words = words;
+            lines.push(line);
+        }
+        return lines.sort((a, b) => a.time - b.time);
+    }
+
+    isFlacTrack(track) {
+        if (!track) return false;
+        const name = String(track.file?.name || track.source || track.title || '');
+        return /\.flac($|[?#])/i.test(name);
+    }
+
     isM4bTrack(track) {
         if (!track) return false;
         const name = String(track.file?.name || track.source || track.title || '');
         return /\.m4b($|[?#])/i.test(name);
+    }
+
+    _setAmLyricsAttrs(track, title, artist) {
+        if (!this.elements.amLyrics || !track || this.isM4bTrack(track)) return;
+        const songTitle = title ?? track.title ?? '';
+        const songArtist = artist ?? track.artist ?? '';
+        this.elements.amLyrics.setAttribute('song-title', songTitle || '');
+        this.elements.amLyrics.setAttribute('song-artist', songArtist || '');
+        this.elements.amLyrics.setAttribute('query', `${songTitle || ''} ${songArtist || ''}`.trim());
     }
 
     lrcRedKey(title, artist) {
@@ -1838,7 +2385,7 @@ export class VinylPlayer {
                 this.elements.lyricsContent.style.display = 'none';
                 this.elements.lyricsToggle.style.display = 'block';
             }
-            return;
+            return true;
         }
         // Same lookup already running: don't start a second one.
         if (this._lrcRedInflight.has(key)) return this._lrcRedInflight.get(key);
@@ -1866,13 +2413,14 @@ export class VinylPlayer {
                     this.elements.lyricsContent.style.display = 'none';
                     this.elements.lyricsToggle.style.display = 'block';
                 }
+                return ttml;
             } catch (error) {
                 console.warn('LRC.RED lyrics lookup failed:', error);
             }
         })();
         this._lrcRedInflight.set(key, lookup);
         try {
-            await lookup;
+            return !!(await lookup);
         } finally {
             this._lrcRedInflight.delete(key);
         }
@@ -1886,7 +2434,15 @@ export class VinylPlayer {
             const body = timed.map((line, index) => {
                 const end = timed[index + 1]?.time ?? (line.time + 8);
                 const begin = line.time.toFixed(3) + 's';
-                return `<p begin="${begin}" end="${end.toFixed(3)}s">${this._escHtml(line.text)}</p>`;
+                // Word-timed lines (enhanced LRC / TTML spans) become timed
+                // spans so am-lyrics can highlight word by word; else plain text.
+                const inner = line.words?.length
+                    ? line.words.map((w, wi) => {
+                        const wEnd = line.words[wi + 1]?.time ?? end;
+                        return `<span begin="${w.time.toFixed(3)}s" end="${wEnd.toFixed(3)}s">${this._escHtml(w.text)}</span>`;
+                    }).join(' ')
+                    : this._escHtml(line.text);
+                return `<p begin="${begin}" end="${end.toFixed(3)}s">${inner}</p>`;
             }).join('');
             const ttml = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${body}</div></body></tt>`;
             this.elements.amLyrics.ttml = ttml;
@@ -1950,6 +2506,7 @@ export class VinylPlayer {
         if (this.elements.amLyrics) this.elements.amLyrics.ttml = '';
         if (this.elements.lyricsContent) this.elements.lyricsContent.textContent = '';
         this.syncLyricsEmptyState();
+        this.syncChaptersPanel();
     }
 
     syncLyricsEmptyState() {
@@ -2075,7 +2632,17 @@ export class VinylPlayer {
 
         let cover = 'images/vinyl-cover.png';
         if (metadata?.cover) {
-            cover = metadata.cover;
+            // Media Session artwork URLs have a strict length limit; a
+            // multi-MB data: URL is rejected ("src exceeds maximum URL
+            // length"). Never hand it one: prefer the small blob thumb, then
+            // any short blob:, else the bundled cover.
+            const src = String(metadata.cover);
+            if (src.length > 4096 && src.startsWith('data:')) {
+                // metadata.thumbUrl carries the downscaled blob URL when available
+                cover = metadata.thumbUrl && metadata.thumbUrl.length <= 4096 ? metadata.thumbUrl : 'images/vinyl-cover.png';
+            } else {
+                cover = src;
+            }
         }
 
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -2121,8 +2688,8 @@ export class VinylPlayer {
         if (document.getElementById('feedbackBtn')) document.getElementById('feedbackBtn').querySelector('span').textContent = t.feedback;
         if (document.getElementById('downloadBtn')) document.getElementById('downloadBtn').querySelector('span').textContent = t.downloadPlaylist;
 
-        const fileLabel = document.querySelector('label[class="menu-item"] span');
-        if (fileLabel) fileLabel.textContent = t.loadFromFile;
+        // (Legacy "Load from file" menu label was removed in the unified
+        // Load dialog; nothing to translate for it anymore.)
 
         if (this.elements.urlInput) this.elements.urlInput.placeholder = 'Enter audio URL, like MP3, FLAC, etc. YouTube playlists, videos, or songs';
         if (document.getElementById('feedbackText')) document.getElementById('feedbackText').placeholder = t.yourFeedback;
@@ -2155,27 +2722,6 @@ export class VinylPlayer {
         document.body.style.zoom = String(scale);
         if (this.elements.uiScaleSelect) this.elements.uiScaleSelect.value = String(Math.round(scale * 100));
         localStorage.setItem('uiScale', String(Math.round(scale * 100)));
-    }
-
-    // Glass Mode
-    setGlassMode(enabled) {
-        if (enabled) {
-            document.body.classList.add('glass-mode');
-        } else {
-            document.body.classList.remove('glass-mode');
-        }
-        localStorage.setItem('glassModeEnabled', enabled ? 'true' : 'false');
-    }
-
-    restoreGlassMode() {
-        const saved = localStorage.getItem('glassModeEnabled');
-        const enabled = saved === 'true';
-        if (this.elements.glassModeToggle) {
-            this.elements.glassModeToggle.checked = enabled;
-        }
-        if (enabled) {
-            document.body.classList.add('glass-mode');
-        }
     }
 
     checkHoliday() {
@@ -2489,9 +3035,13 @@ export class VinylPlayer {
             list.setAttribute('aria-busy', 'true');
             if (this.elements.chaptersCount) this.elements.chaptersCount.textContent = 'Loading…';
             list.innerHTML =
-                '<div class="chapter-item chapter-item-empty chapters-loading">' +
-                '<span class="chapters-spinner" aria-hidden="true"></span><span>Loading chapters…</span>' +
-                '<span class="chapter-empty-hint">Finding chapters with FFmpeg can take a while for large files. The list will appear here automatically.</span></div>';
+                '<div class="chapter-item chapters-loading">' +
+                '<span class="chapters-spinner" aria-hidden="true"></span>' +
+                '<div class="chapters-loading-text"><span class="chapters-loading-title">Loading chapters…</span>' +
+                '<span class="chapter-empty-hint">Finding chapters with FFmpeg can take a while for large files. The list will appear here automatically.</span></div>' +
+                '<div class="chapters-loading-bar" aria-hidden="true"><span></span></div>' +
+                '<div class="chapters-skeletons" aria-hidden="true"><span></span><span></span><span></span></div>' +
+                '</div>';
             return;
         }
         list.removeAttribute('aria-busy');
@@ -2561,7 +3111,10 @@ export class VinylPlayer {
         const { outcome } = await this.deferredPrompt.userChoice;
         console.log(`User response: ${outcome}`);
         this.deferredPrompt = null;
-        if (this.elements.installBtn) this.elements.installBtn.style.display = 'none';
+        if (this.elements.installBtn) {
+            this.elements.installBtn.style.display = 'none';
+            this.elements.installBtn.hidden = true;
+        }
     }
 
     renderToCanvas(ctx, width, height, time) {
@@ -2907,13 +3460,14 @@ export class VinylPlayer {
 
     cleanupTrack(track) {
         if (track && track.isLocal && track.source) {
-            if (this.localVideo.src === track.source) {
-                this.localVideo.pause();
-                this.localVideo.src = '';
-            }
-            if (this.localAudio.src === track.source) {
+            // Never revoke a URL the media elements are still using, and never
+            // blank their src underneath a pending play() — that aborts the
+            // play with NotSupportedError ("The element has no supported
+            // sources") and leaves them sourceless. Just pause.
+            if (this.localVideo.src === track.source || this.localAudio.src === track.source) {
                 this.localAudio.pause();
-                this.localAudio.src = '';
+                this.localVideo.pause();
+                return;
             }
             URL.revokeObjectURL(track.source);
             track.source = '';
@@ -2931,7 +3485,10 @@ export class VinylPlayer {
         const open = forceState !== undefined ? forceState : !panel.classList.contains('open');
         panel.classList.toggle('open', open);
         if (btn) btn.classList.toggle('active', open);
-        if (open) this.renderQueue();
+        if (open) {
+            this._queueScrollToActive = true;
+            this.renderQueue();
+        }
     }
 
     /** Render (or re-render) the entire queue list. */
@@ -2943,11 +3500,32 @@ export class VinylPlayer {
 
         const queue = this.playlistManager.queue;
         const currentIdx = this.playlistManager.currentTrackIndex;
+        const currentTrack = queue[currentIdx] || null;
 
         list.innerHTML = '';
 
+        // Now-playing card
+        const nowTitle = document.getElementById('queueNowTitle');
+        const nowArtist = document.getElementById('queueNowArtist');
+        const nowDuration = document.getElementById('queueNowDuration');
+        if (nowTitle) nowTitle.textContent = currentTrack?.title || 'No Song Playing';
+        if (nowArtist) nowArtist.textContent = currentTrack ? (currentTrack.artist || currentTrack.author || '') : '';
+        if (nowDuration) {
+            const secs = currentTrack
+                ? (this.isVideo ? this.localVideo.duration : this.localAudio.duration)
+                : NaN;
+            nowDuration.textContent = secs && !isNaN(secs) ? this.formatTime(secs) : '';
+        }
+
+        // Coming-up heading: remaining count + total of known durations,
+        // e.g. "4 tracks · 16:42" (current track shown in the card above).
+        const upcoming = queue.filter((_, i) => i > currentIdx);
+        const knownDurations = upcoming.map(t => Number(t.duration)).filter(d => Number.isFinite(d) && d > 0);
+        const knownTotal = knownDurations.reduce((a, b) => a + b, 0);
         if (countEl) {
-            countEl.textContent = `${queue.length} track${queue.length !== 1 ? 's' : ''}`;
+            countEl.textContent = upcoming.length
+                ? `${upcoming.length} track${upcoming.length !== 1 ? 's' : ''}${knownTotal > 0 ? ` · ${this.formatTime(knownTotal)}` : ''}`
+                : `${queue.length} track${queue.length !== 1 ? 's' : ''}`;
         }
 
         if (queue.length === 0) {
@@ -2959,21 +3537,25 @@ export class VinylPlayer {
         queue.forEach((track, idx) => {
             const item = document.createElement('div');
             item.className = 'queue-item' + (idx === currentIdx ? ' active' : '');
-            item.draggable = true;
             item.dataset.index = idx;
 
-            const subtitle = track.isVideo ? 'Video' : 'Audio';
+            const subtitle = track.artist || track.author
+                ? `${track.artist || track.author}`
+                : (track.isVideo ? 'Video' : 'Audio');
 
-            // ponytail: duration shown if media element has it for current track, else '—'
+            // ponytail: duration shown if known (current track via the media
+            // element, others via a previously-prepared track.duration), else '—'
             let duration = '—';
             if (idx === currentIdx) {
                 const secs = this.isVideo ? this.localVideo.duration : this.localAudio.duration;
                 if (secs && !isNaN(secs)) duration = this.formatTime(secs);
+            } else if (Number.isFinite(track.duration) && track.duration > 0) {
+                duration = this.formatTime(track.duration);
             }
 
             item.innerHTML = `
-                <div class="queue-drag-handle" title="Drag to reorder">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <div class="queue-drag-handle" title="Drag to reorder" aria-label="Reorder ${this._escHtml(track.title || 'track')}">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                         <circle cx="9" cy="6" r="1.5" fill="currentColor"/>
                         <circle cx="15" cy="6" r="1.5" fill="currentColor"/>
                         <circle cx="9" cy="12" r="1.5" fill="currentColor"/>
@@ -2982,7 +3564,7 @@ export class VinylPlayer {
                         <circle cx="15" cy="18" r="1.5" fill="currentColor"/>
                     </svg>
                 </div>
-                <span class="queue-item-num">${idx + 1}</span>
+                <span class="queue-item-num">${String(idx + 1).padStart(2, '0')}</span>
                 ${idx === currentIdx ? '<div class="queue-playing-dot"></div>' : ''}
                 <div class="queue-item-info">
                     <div class="queue-item-title" title="${this._escHtml(track.title || 'Unknown')}">${this._escHtml(track.title || 'Unknown')}</div>
@@ -2992,9 +3574,10 @@ export class VinylPlayer {
                 <button class="queue-remove-btn" title="Remove from queue" aria-label="Remove">✕</button>
             `;
 
-            // Click to play
+            // Click to play (but not when the click started a drag or hit remove)
             item.addEventListener('click', (e) => {
                 if (e.target.closest('.queue-remove-btn') || e.target.closest('.queue-drag-handle')) return;
+                if (this._queueDragMoved) return;
                 this.playlistManager.currentTrackIndex = idx;
                 this.playTrack(this.playlistManager.getCurrentTrack());
             });
@@ -3005,30 +3588,52 @@ export class VinylPlayer {
                 this.removeFromQueue(idx);
             });
 
-            // Drag-and-drop reorder
+            // Drag-and-drop reorder (grip handle starts the drag)
             this._wireQueueItemDrag(item, idx);
 
             list.appendChild(item);
         });
+
+        // Keep the playing track visible: jump straight to it when rendering
+        // from an explicit open/track-change, but mere re-renders (remove,
+        // reorder) shouldn't yank the scroll position away from the user.
+        if (this._queueScrollToActive) {
+            const activeItem = list.querySelector('.queue-item.active') || list.children[currentIdx];
+            activeItem?.scrollIntoView({ block: 'center' });
+            this._queueScrollToActive = false;
+        }
     }
 
-    /** Drag-and-drop wiring for a single queue item. */
+    /** Drag-and-drop wiring for a single queue item. Dragging starts from the
+     *  grip handle (so clicks elsewhere still play the track); the whole row
+     *  is the drop target. On drop, the row is moved in the DOM immediately
+     *  and the playlist order is updated to match. */
     _wireQueueItemDrag(item, idx) {
+        const handle = item.querySelector('.queue-drag-handle');
+        handle?.addEventListener('mousedown', () => { item.draggable = true; });
         item.addEventListener('dragstart', (e) => {
             this._dragSrcIndex = idx;
+            this._queueDragMoved = false;
             item.classList.add('dragging');
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', idx);
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                try { e.dataTransfer.setData('text/plain', String(idx)); } catch { /* ignore */ }
+            }
         });
 
         item.addEventListener('dragend', () => {
+            item.draggable = false;
             item.classList.remove('dragging');
             document.querySelectorAll('.queue-item').forEach(i => i.classList.remove('drag-over'));
+            // A click event fires right after dragend on the origin row;
+            // suppress the accidental "play" from it.
+            setTimeout(() => { this._queueDragMoved = false; }, 0);
         });
 
         item.addEventListener('dragover', (e) => {
             e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+            this._queueDragMoved = true;
             document.querySelectorAll('.queue-item').forEach(i => i.classList.remove('drag-over'));
             item.classList.add('drag-over');
         });
@@ -3037,7 +3642,15 @@ export class VinylPlayer {
             e.preventDefault();
             const from = this._dragSrcIndex;
             const to = idx;
-            if (from === null || from === to) return;
+            if (from === null || from === undefined || from === to) return;
+
+            // Move the row in the DOM immediately for instant feedback.
+            const list = this.elements.queueList;
+            const srcEl = list?.children[from];
+            if (srcEl && list) {
+                if (from < to) list.insertBefore(srcEl, item.nextSibling);
+                else list.insertBefore(srcEl, item);
+            }
 
             // Reorder in the playlist
             const pl = this.playlistManager.playlist;

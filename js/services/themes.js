@@ -150,6 +150,7 @@ export const DEFAULT_ELEMENTS = {
     chapterNumber: true, chapterTitle: true, chapterTimestamps: true,
     chapterList: true, currentTime: true, totalTime: true,
     progressBar: true, vinyl: true, tonearm: true,
+    lyrics: false,   // sing-along line in exported video — opt-in per export
     animations: true, attribution: false,   // attribution OFF by default
 };
 

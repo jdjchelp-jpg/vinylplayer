@@ -544,6 +544,16 @@ input[type="file"] {
     display: flex;
 }
 
+/* Hidden file inputs live in the menu but must never render as rows */
+.menu-items input[type="file"] {
+    display: none;
+}
+
+/* [hidden] must win over .menu-item's display:flex (install label etc.) */
+.menu-item[hidden] {
+    display: none !important;
+}
+
 .menu-item {
     display: flex;
     align-items: center;
@@ -1048,16 +1058,6 @@ input[type="file"] {
 .speed-select option {
     background: #1b263b;
     color: var(--clr-text);
-}
-
-/* Glass mode speed select */
-.glass-mode .speed-select {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-.glass-mode .speed-select:hover {
-    background: rgba(255, 255, 255, 0.12);
 }
 
 
@@ -1859,10 +1859,10 @@ body .desc-container {
 .chapters-count { color: rgba(255,255,255,.5); font-size: .8rem; }
 
 .chapters-spinner {
-    width: 18px;
-    height: 18px;
+    width: 36px;
+    height: 36px;
     flex: none;
-    border: 2px solid rgba(255,255,255,.25);
+    border: 3px solid rgba(255,255,255,.18);
     border-top-color: #fff;
     border-radius: 50%;
     animation: chapterSpin .8s linear infinite;
@@ -1870,7 +1870,73 @@ body .desc-container {
 
 @keyframes chapterSpin { to { transform: rotate(360deg); } }
 
-.chapters-reader .chapters-loading { flex-direction: column; align-items: flex-start; gap: 10px; cursor: default; }
+.chapters-reader .chapters-loading {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 16px;
+    padding: 40px 16px 32px;
+    cursor: default;
+    border-bottom: 0;
+}
+
+.chapters-loading-text {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    max-width: 420px;
+}
+
+.chapters-loading-title {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #fff;
+}
+
+.chapters-loading-bar {
+    width: min(280px, 80%);
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.12);
+    overflow: hidden;
+}
+
+.chapters-loading-bar span {
+    display: block;
+    width: 40%;
+    height: 100%;
+    border-radius: 999px;
+    background: #7fb8ff;
+    animation: chapterSlide 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes chapterSlide {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(260%); }
+}
+
+.chapters-skeletons {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 520px;
+    margin-top: 10px;
+}
+
+.chapters-skeletons span {
+    height: 44px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,255,255,.13), rgba(255,255,255,.05));
+    background-size: 200% 100%;
+    animation: chapterShimmer 1.4s linear infinite;
+}
+
+@keyframes chapterShimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
 
 .chapters-list { display: flex; flex-direction: column; }
 
@@ -2287,222 +2353,6 @@ body .desc-container {
     }
 }
 
-/* ============================================
-   GLASS MODE
-   Apple Liquid Glass-inspired glassmorphism
-   ============================================ */
-
-/* Transition for smooth toggling */
-.glass-mode .controls-container,
-.glass-mode .menu-items,
-.glass-mode .modal-content,
-.glass-mode .desc-items,
-.glass-mode .chapter-menu,
-.glass-mode .notification-content,
-.glass-mode .menu-toggle,
-.glass-mode .desc-toggle {
-    transition: all 0.4s ease;
-}
-
-/* Controls Bar */
-.glass-mode .controls-container {
-    background: rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(24px) saturate(140%);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow:
-        0 8px 32px rgba(0, 0, 0, 0.25),
-        inset 0 1px 0 rgba(255, 255, 255, 0.15),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-    border-radius: 30px;
-    filter: url(#glassDisplacement);
-}
-
-/* Menu Dropdown */
-.glass-mode .menu-items {
-    /* Dark glass keeps white menu text readable over a bright video. */
-    background: rgba(11, 19, 34, 0.72);
-    backdrop-filter: blur(28px) saturate(150%);
-    -webkit-backdrop-filter: blur(28px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow:
-        0 12px 40px rgba(0, 0, 0, 0.3),
-        inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    border-radius: 12px;
-    filter: url(#glassDisplacement);
-}
-
-.glass-mode .menu-item:hover {
-    background-color: rgba(255, 255, 255, 0.12);
-}
-
-/* Menu & Desc Toggle Buttons */
-.glass-mode .menu-toggle {
-    background: rgba(255, 255, 255, 0.06);
-    backdrop-filter: blur(16px) saturate(130%);
-    -webkit-backdrop-filter: blur(16px) saturate(130%);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    box-shadow:
-        0 4px 16px rgba(0, 0, 0, 0.15),
-        inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.glass-mode .menu-toggle:hover {
-    background: rgba(255, 255, 255, 0.12);
-    box-shadow:
-        0 6px 20px rgba(0, 0, 0, 0.2),
-        inset 0 1px 0 rgba(255, 255, 255, 0.15);
-}
-
-/* Glass overrides for desc-container buttons (must match !important specificity) */
-.glass-mode .desc-container .desc-toggle,
-.glass-mode .desc-container .lyrics-toggle,
-.glass-mode .desc-container .queue-toggle-btn {
-    background: rgba(255, 255, 255, 0.06) !important;
-    backdrop-filter: blur(16px) saturate(130%) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(130%) !important;
-    border: 1px solid rgba(255, 255, 255, 0.2) !important;
-    box-shadow:
-        0 4px 16px rgba(0, 0, 0, 0.15),
-        inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
-}
-
-.glass-mode .desc-container .desc-toggle:hover,
-.glass-mode .desc-container .lyrics-toggle:hover,
-.glass-mode .desc-container .queue-toggle-btn:hover {
-    background: rgba(255, 255, 255, 0.12) !important;
-    box-shadow:
-        0 6px 20px rgba(0, 0, 0, 0.2),
-        inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
-}
-
-/* Modal Content */
-.glass-mode .modal-content {
-    /* Dark glass, but opaque enough that white text stays readable over a
-       bright video or white cover art behind the modal. */
-    background: rgba(11, 19, 34, 0.78);
-    backdrop-filter: blur(32px) saturate(160%);
-    -webkit-backdrop-filter: blur(32px) saturate(160%);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow:
-        0 16px 48px rgba(0, 0, 0, 0.35),
-        inset 0 1px 0 rgba(255, 255, 255, 0.12),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.04);
-    border-radius: 16px;
-    filter: url(#glassDisplacement);
-}
-
-body.appearance-light.glass-mode .modal-content {
-    background: rgba(255, 255, 255, 0.82);
-    color: var(--clr-text);
-}
-
-.glass-mode .modal-btn {
-    background: rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    transition: all 0.2s ease;
-}
-
-.glass-mode .modal-btn:hover {
-    background: rgba(255, 255, 255, 0.18);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-/* Glass inputs */
-.glass-mode .modal input,
-.glass-mode .modal textarea,
-.glass-mode .modal select {
-    background: rgba(11, 19, 34, 0.55);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    color: var(--clr-text);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-}
-
-body.appearance-light.glass-mode .modal input,
-body.appearance-light.glass-mode .modal textarea,
-body.appearance-light.glass-mode .modal select {
-    background: rgba(255, 255, 255, 0.7);
-    border-color: rgba(13, 22, 40, 0.2);
-}
-
-/* Description Panel */
-.glass-mode .desc-items {
-    background: rgba(11, 19, 34, 0.72);
-    backdrop-filter: blur(28px) saturate(150%);
-    -webkit-backdrop-filter: blur(28px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow:
-        0 12px 40px rgba(0, 0, 0, 0.3),
-        inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    border-radius: 12px;
-    filter: url(#glassDisplacement);
-}
-
-/* Chapter Menu */
-.glass-mode .chapter-menu {
-    background: rgba(11, 19, 34, 0.72);
-    backdrop-filter: blur(28px) saturate(150%);
-    -webkit-backdrop-filter: blur(28px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow:
-        0 12px 40px rgba(0, 0, 0, 0.3),
-        inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    filter: url(#glassDisplacement);
-}
-
-/* Notification */
-.glass-mode .notification-content {
-    background: rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(24px) saturate(140%);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow:
-        0 8px 32px rgba(0, 0, 0, 0.25),
-        inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    filter: url(#glassDisplacement);
-}
-
-.glass-mode .notification.error .notification-content {
-    background: rgba(220, 53, 69, 0.15);
-    border-color: rgba(220, 53, 69, 0.3);
-}
-
-.glass-mode .notification.success .notification-content {
-    background: rgba(40, 167, 69, 0.15);
-    border-color: rgba(40, 167, 69, 0.3);
-}
-
-/* Loading Overlay */
-.glass-mode .loading-overlay {
-    background: rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(16px) saturate(120%);
-    -webkit-backdrop-filter: blur(16px) saturate(120%);
-}
-
-/* Toggle switch in glass mode */
-.glass-mode .slider {
-    background-color: rgba(255, 255, 255, 0.15);
-}
-
-.glass-mode input:checked+.slider {
-    background-color: rgba(33, 150, 243, 0.6);
-}
-
-/* Volume slider glass */
-.glass-mode #volumeSlider {
-    background: rgba(255, 255, 255, 0.1);
-}
-
-/* Subtle highlight on vinyl record */
-.glass-mode .vinyl-record {
-    box-shadow:
-        0 10px 20px rgba(0, 0, 0, 0.5),
-        0 0 60px rgba(255, 255, 255, 0.03);
-}
-
 /* =====================================================
    QUEUE PANEL
    ===================================================== */
@@ -2535,77 +2385,242 @@ body.appearance-light.glass-mode .modal select {
     border-color: var(--clr-accent);
 }
 
-/* Panel itself */
+/* Panel itself — full-screen "Up next" layout (reference, app-dark theme):
+   PLAYBACK header, now-playing card, scrollable COMING UP list, footer.
+   Covers the whole screen (inset: 0) when open. */
 .queue-panel {
     position: fixed;
-    top: 0;
-    right: 0;
-    width: 340px;
-    max-width: 95vw;
-    height: 100vh;
-    background: rgba(13, 22, 40, 0.95);
-    backdrop-filter: blur(32px) saturate(180%);
-    -webkit-backdrop-filter: blur(32px) saturate(180%);
-    border-left: 1px solid var(--clr-border);
-    box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--clr-surface);
+    backdrop-filter: blur(28px) saturate(150%);
+    -webkit-backdrop-filter: blur(28px) saturate(150%);
+    border: 0;
     z-index: 1500;
     display: flex;
     flex-direction: column;
-    transform: translateX(100%);
+    gap: 22px;
+    padding: clamp(20px, 4vh, 32px) clamp(18px, 4vw, 36px);
+    box-sizing: border-box;
+    transform: translateY(100%);
     transition: transform 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
 .queue-panel.open {
-    transform: translateX(0);
+    transform: translateY(0);
 }
 
 .queue-header {
     display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: none;
+}
+
+.queue-controls-row {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
     align-items: center;
-    gap: 10px;
-    padding: 20px 18px 14px;
-    border-bottom: 1px solid var(--clr-border);
-    flex-shrink: 0;
+    min-height: 32px;
 }
 
-.queue-title {
-    font-weight: 600;
-    font-size: 1rem;
-    letter-spacing: 0.03em;
-    flex: 1;
-}
-
-.queue-count {
-    font-size: 0.78rem;
-    color: var(--clr-text-muted);
-    font-weight: 400;
+.queue-eyebrow {
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--clr-accent);
 }
 
 .queue-close-btn {
-    background: none;
-    border: none;
-    color: var(--clr-text-muted);
-    font-size: 22px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 8px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--clr-input-bg);
+    color: var(--clr-text);
     cursor: pointer;
-    padding: 0 2px;
-    line-height: 1;
-    transition: color 0.15s;
+    box-sizing: border-box;
+    flex: none;
 }
 
-.queue-close-btn:hover {
+.queue-close-btn svg { width: 16px; height: 16px; display: block; }
+.queue-close-btn:hover { background: rgba(255,255,255,.14); }
+
+.queue-panel .queue-title {
+    margin: 0;
+    font-size: 42px;
+    line-height: 49px;
+    font-weight: 700;
+    letter-spacing: -1.75px;
     color: var(--clr-text);
+    flex: none;
+}
+
+.queue-subtitle {
+    margin: 0;
+    font-size: 15px;
+    line-height: 22px;
+    color: var(--clr-text-muted);
+    flex: none;
+}
+
+.queue-now-playing {
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: rgba(255,255,255,.06);
+    border-radius: 16px;
+    box-sizing: border-box;
+}
+
+.queue-now-indicator {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 10px;
+    box-sizing: border-box;
+    border-radius: 9px;
+    background: var(--clr-input-bg);
+    color: var(--clr-accent);
+    flex: none;
+}
+
+.queue-now-indicator svg { width: 20px; height: 20px; display: block; }
+
+.queue-now-details {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.queue-now-label {
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 700;
+    letter-spacing: 1.3px;
+    color: var(--clr-accent);
+}
+
+.queue-now-line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.queue-now-title {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 600;
+    color: var(--clr-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.queue-now-artist {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--clr-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: none;
+    max-width: 40%;
+}
+
+.queue-now-duration {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--clr-text);
+    font-variant-numeric: tabular-nums;
+    flex: none;
+}
+
+.queue-upcoming {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.queue-list-heading {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    flex: none;
+}
+
+.queue-list-label {
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 700;
+    letter-spacing: 1.3px;
+    color: var(--clr-text-muted);
+}
+
+.queue-count {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--clr-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Compact drop zone: a slim strip inside the list card area */
+.queue-panel .drop-zone {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 0;
+    padding: 8px 12px;
+}
+
+.queue-panel .drop-zone-text {
+    margin: 0;
+    font-size: .82rem;
+}
+
+.queue-panel .drop-zone-browse {
+    padding: 6px 12px;
+    font-size: .78rem;
 }
 
 .queue-list {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
-    padding: 8px;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: 3px 12px;
+    background: var(--clr-input-bg);
+    border: 1px solid var(--clr-border);
+    border-radius: 16px;
     scrollbar-width: thin;
-    scrollbar-color: var(--clr-border) transparent;
+    scrollbar-color: rgba(255,255,255,.28) transparent;
 }
 
 .queue-list::-webkit-scrollbar {
-    width: 4px;
+    width: 8px;
 }
 
 .queue-list::-webkit-scrollbar-track {
@@ -2613,22 +2628,32 @@ body.appearance-light.glass-mode .modal select {
 }
 
 .queue-list::-webkit-scrollbar-thumb {
-    background: var(--clr-border);
-    border-radius: 2px;
+    background: rgba(255,255,255,.25);
+    border-radius: 4px;
+}
+
+.queue-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(255,255,255,.45);
 }
 
 /* Individual queue item */
 .queue-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 10px 10px 6px;
-    border-radius: var(--radius-sm);
+    gap: 12px;
+    padding: 5px 4px;
+    min-height: 46px;
+    box-sizing: border-box;
+    border-radius: 10px;
     cursor: pointer;
     transition: background 0.15s;
     position: relative;
-    border: 1px solid transparent;
+    border-bottom: 1px solid var(--clr-border);
     user-select: none;
+}
+
+.queue-item:last-child {
+    border-bottom: 0;
 }
 
 .queue-item:hover {
@@ -2637,7 +2662,6 @@ body.appearance-light.glass-mode .modal select {
 
 .queue-item.active {
     background: rgba(66, 153, 225, 0.12);
-    border-color: rgba(66, 153, 225, 0.3);
 }
 
 .queue-item.active::before {
@@ -2668,13 +2692,13 @@ body.appearance-light.glass-mode .modal select {
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    padding: 4px 2px;
-    opacity: 0.4;
+    padding: 8px 5px;
+    opacity: .7;
     transition: opacity 0.15s;
 }
 
 .queue-item:hover .queue-drag-handle {
-    opacity: 0.8;
+    opacity: 1;
 }
 
 .queue-drag-handle:active {
@@ -2682,21 +2706,27 @@ body.appearance-light.glass-mode .modal select {
 }
 
 .queue-item-num {
-    font-size: 0.72rem;
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
     color: var(--clr-text-muted);
-    width: 18px;
-    text-align: right;
+    width: 22px;
     flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
 }
 
 .queue-item-info {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
 }
 
 .queue-item-title {
-    font-size: 0.88rem;
-    font-weight: 500;
+    font-size: 14px;
+    line-height: 19px;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2708,16 +2738,23 @@ body.appearance-light.glass-mode .modal select {
 }
 
 .queue-item-subtitle {
-    font-size: 0.73rem;
+    font-size: 12px;
+    line-height: 16px;
     color: var(--clr-text-muted);
-    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .queue-item-duration {
-    font-size: 0.75rem;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
     color: var(--clr-text-muted);
     flex-shrink: 0;
     font-variant-numeric: tabular-nums;
+    text-align: right;
+    min-width: 38px;
 }
 
 .queue-remove-btn {
@@ -2725,13 +2762,18 @@ body.appearance-light.glass-mode .modal select {
     border: none;
     color: var(--clr-text-muted);
     cursor: pointer;
-    padding: 4px 6px;
-    border-radius: var(--radius-sm);
-    font-size: 16px;
+    padding: 8px;
+    border-radius: 8px;
+    font-size: 14px;
     line-height: 1;
     flex-shrink: 0;
     transition: color 0.15s, background 0.15s;
-    opacity: 0;
+    opacity: .55;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    box-sizing: border-box;
 }
 
 .queue-item:hover .queue-remove-btn {
@@ -2759,6 +2801,43 @@ body.appearance-light.glass-mode .modal select {
     font-size: 0.9rem;
 }
 
+.queue-footer {
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.queue-footer-hint {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--clr-text-muted);
+}
+
+.queue-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 9px 14px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--clr-accent);
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    cursor: pointer;
+    box-sizing: border-box;
+    flex: none;
+}
+
+.queue-add-btn svg { width: 15px; height: 15px; display: block; }
+.queue-add-btn:hover { filter: brightness(1.12); }
+
 /* Now Playing indicator pulse */
 @keyframes queuePulse {
 
@@ -2781,7 +2860,11 @@ body.appearance-light.glass-mode .modal select {
     animation: queuePulse 1.4s ease-in-out infinite;
 }
 
-/* =====================================================
+@media (max-width: 760px) {
+    .queue-panel { padding: 24px 18px; }
+    .queue-panel .queue-title { font-size: 32px; line-height: 38px; letter-spacing: -1px; }
+}
+
    FFMPEG PROCESSING MODAL
    ===================================================== */
 
@@ -3210,6 +3293,260 @@ body.appearance-light.glass-mode .modal select {
     transition: background .2s ease, border-color .2s ease, transform .2s ease;
 }
 .url-hint { margin: 10px 2px 0; color: var(--clr-text-muted); font-size: .82rem; line-height: 1.4; }
+
+/* Unified Load modal (reference layout, app-dark theme):
+   IMPORT header + Files drop-zone card beside URL/Folder cards. */
+.load-dialog {
+    width: min(925px, calc(100vw - 32px));
+    max-width: 925px;
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    padding: 32px 36px;
+    border-radius: 26px;
+    box-sizing: border-box;
+    background: var(--clr-surface);
+    border: 1px solid var(--clr-border);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+.load-dialog-header { display: flex; flex-direction: column; gap: 4px; margin-bottom: 24px; }
+.load-dialog-controls {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 32px;
+}
+.load-eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--clr-accent);
+}
+.load-close-btn {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 8px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--clr-input-bg);
+    color: var(--clr-text);
+    cursor: pointer;
+    box-sizing: border-box;
+}
+.load-close-btn svg { width: 16px; height: 16px; display: block; }
+.load-close-btn:hover { background: rgba(255,255,255,.14); }
+.load-dialog .load-title {
+    margin: 0;
+    font-size: 42px;
+    line-height: 49px;
+    font-weight: 700;
+    letter-spacing: -1.75px;
+    color: var(--clr-text);
+    text-align: left;
+}
+.load-subtitle {
+    margin: 0;
+    font-size: 15px;
+    line-height: 22px;
+    color: var(--clr-text-muted);
+}
+.load-sources {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 14px;
+}
+.load-card {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px;
+    background: var(--clr-input-bg);
+    border: 1px solid var(--clr-border);
+    border-radius: 16px;
+}
+.load-card-files { flex: 1 1 0; }
+.load-other-sources {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.load-card-label {
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 700;
+    letter-spacing: 1.3px;
+    color: var(--clr-text-muted);
+}
+.load-dropzone {
+    flex: 1;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 15px 14px;
+    gap: 12px;
+    min-height: 218px;
+    align-self: stretch;
+    background: rgba(255,255,255,.03);
+    border: 1px dashed var(--clr-border);
+    border-radius: 11px;
+}
+.load-dropzone.is-drag-over {
+    border-color: var(--clr-accent);
+    background: rgba(255,255,255,.06);
+}
+.load-badge {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    padding: 13px;
+    box-sizing: border-box;
+    border-radius: 14px;
+    background: var(--clr-input-bg);
+    color: var(--clr-accent);
+}
+.load-badge svg { width: 26px; height: 26px; display: block; }
+.load-badge-sm { width: 34px; height: 34px; padding: 8px; border-radius: 9px; flex: none; }
+.load-badge-sm svg { width: 18px; height: 18px; }
+.load-dropzone-text {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    text-align: center;
+}
+.load-dropzone-title {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 600;
+    color: var(--clr-text);
+}
+.load-dropzone-hint,
+.load-card-hint,
+.load-folder-hint {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--clr-text-muted);
+}
+.load-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 9px 14px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--clr-accent);
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+.load-btn-primary svg { width: 15px; height: 15px; display: block; }
+.load-btn-primary:hover { filter: brightness(1.12); }
+.load-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 9px 14px;
+    border: 1px solid var(--clr-border);
+    border-radius: 8px;
+    background: var(--clr-input-bg);
+    color: var(--clr-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+.load-btn-secondary svg { width: 15px; height: 15px; display: block; }
+.load-btn-secondary:hover { background: rgba(255,255,255,.1); }
+.load-url-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    align-self: stretch;
+}
+.load-url-field {
+    flex: 1 1 0;
+    min-width: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 9px 10px;
+    background: rgba(255,255,255,.03);
+    border: 1px solid var(--clr-border);
+    border-radius: 8px;
+    color: var(--clr-text-muted);
+}
+.load-url-field svg { width: 16px; height: 16px; flex: none; display: block; }
+.load-dialog .load-url-field input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--clr-text);
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    text-align: left;
+    outline: none;
+}
+.load-url-field input::placeholder { color: var(--clr-text-muted); }
+.load-card-hint { margin: 0; align-self: stretch; line-height: 17px; }
+.load-folder-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    align-self: stretch;
+}
+.load-folder-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1;
+    min-width: 0;
+}
+.load-folder-title {
+    font-size: 15px;
+    line-height: 19px;
+    font-weight: 600;
+    color: var(--clr-text);
+}
+.load-dialog-footer {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+    margin-top: 24px;
+}
+@media (max-width: 760px) {
+    .load-dialog { padding: 24px 18px; }
+    .load-sources { flex-direction: column; }
+    .load-title { font-size: 32px; line-height: 38px; letter-spacing: -1px; }
+}
 .export-option { display:grid; gap:7px; margin:10px 0; color:var(--clr-text-muted); font-size:.88rem; }
 .export-option input, .export-option select { color:var(--clr-text); background:rgba(255,255,255,.08); border:1px solid var(--clr-border); border-radius:9px; padding:9px; font:inherit; }
 .ffmpeg-format-field { display:grid; gap:8px; margin:14px 0 18px; color:var(--clr-text-muted); font-size:.9rem; }
@@ -3266,13 +3603,6 @@ body.appearance-light.glass-mode .modal select {
     padding: 2px 6px;
     border-radius: 3px;
     font-size: 0.75rem;
-}
-
-/* Glass mode overrides */
-.glass-mode .formats-category,
-.glass-mode .format-badge {
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
 }
 
 /* =====================================================
@@ -3686,6 +4016,8 @@ body.appearance-light.glass-mode .modal select {
     .settings-themes-col .settings-themewrap .vc-themegrid { max-height: 300px; }
 }
 
+
+
 /* ================= Optional background blur (Settings) ================= */
 /* "Background blur: off" removes glass backdrop blurs and firms up surfaces so
    everything stays readable — and low-power devices save compositing work. */
@@ -3695,19 +4027,12 @@ body.no-blur .controls-container,
 body.no-blur .menu-items,
 body.no-blur .chapter-menu,
 body.no-blur .desc-items,
-body.no-blur .notification-content,
-body.no-blur .glass-mode .modal-content,
-body.no-blur .glass-mode .menu-items,
-body.no-blur .glass-mode .chapter-menu,
-body.no-blur .glass-mode .desc-items {
+body.no-blur .notification-content {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
-body.no-blur .modal-content,
-body.no-blur .glass-mode .modal-content { background: var(--clr-surface-solid); }
-body.no-blur .glass-mode .menu-items,
-body.no-blur .glass-mode .chapter-menu,
-body.no-blur .glass-mode .desc-items { background: var(--clr-surface-solid); }
+
+body.no-blur .modal-content { background: var(--clr-surface-solid); }
 body.no-blur .modal { background: rgba(0, 0, 0, 0.55); }
 
 /* ================= Light appearance detail fixes ================= */
