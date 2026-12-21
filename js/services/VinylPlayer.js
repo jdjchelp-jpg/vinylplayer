@@ -38,6 +38,14 @@ const LYRIC_EXTENSIONS = new Set(['lrc', 'txt', 'srt', 'vtt', 'ass', 'ssa', 'ttm
 // any image format works; preferred base names win over other images.
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'svg']);
 const COVER_PREFERRED_NAMES = ['cover', 'folder', 'front', 'album', 'artwork', 'art'];
+// Files larger than this are never read whole into browser or WASM memory.
+// Chapters use bounded MP4Box reads or the local server; heavy FFmpeg tools
+// use streamed server-side processing (temp files + Range playback) instead.
+const LARGE_FILE_BYTES = 64 * 1024 * 1024;
+// Small cache of parsed tag objects so replaying or exporting the same file
+// does not re-scan it. Large embedded covers are not cached in memory.
+const TAG_CACHE_LIMIT = 6;
+const TAG_CACHE_PICTURE_LIMIT = 4 * 1024 * 1024;
 
 export class VinylPlayer {
     constructor() {
@@ -275,6 +283,20 @@ export class VinylPlayer {
                 apply();
             });
         }
+        const lowPower = document.getElementById('lowPowerToggle');
+        const applyLowPower = () => {
+            const on = localStorage.getItem('vinylPlayerLowPower') === 'on';
+            document.body.classList.toggle('low-power', on);
+            if (lowPower) lowPower.checked = on;
+        };
+        if (lowPower) {
+            lowPower.addEventListener('change', () => {
+                localStorage.setItem('vinylPlayerLowPower', lowPower.checked ? 'on' : 'off');
+                applyLowPower();
+                this.showNotification(lowPower.checked ? 'Low-power mode on: fewer animations and deferred background work.' : 'Low-power mode off.', 'success');
+            });
+        }
+        applyLowPower();
         window.matchMedia('(prefers-color-scheme: light)')?.addEventListener?.('change', apply);
         apply();
     }
@@ -832,6 +854,8 @@ export class VinylPlayer {
 
     _mobileTrackArtworkUrl(track) {
         if (!track) return null;
+        // Low-power mode: only the current track shows artwork in the library.
+        if (this._isLowPower() && this.playlistManager?.getCurrentTrack?.() !== track) return null;
         if (track.artworkUrl) return track.artworkUrl;
         if (track._mobileCoverUrl) return track._mobileCoverUrl;
         if (track.coverFile) {
@@ -1687,6 +1711,14 @@ export class VinylPlayer {
         // FFmpeg modal action buttons
         if (this.elements.ffmpegAnalyzeBtn) {
             this.elements.ffmpegAnalyzeBtn.addEventListener('click', () => this.ffmpegGetMetadata());
+            document.getElementById('ffmpegCancelBtn')?.addEventListener('click', () => {
+                if (!this._ffmpegAbort) return;
+                this._ffmpegAbort.abort();
+                this._ffmpegAbort = null;
+                this._ffmpegSetCancelable(false);
+                this._ffmpegSetStatus('Cancelled. The server stops the job and deletes its temp files.');
+                this.showNotification('Operation cancelled.', 'success');
+            });
         }
         if (this.elements.ffmpegConvertBtn) {
             this.elements.ffmpegConvertBtn.addEventListener('click', () => this.ffmpegConvertToFormat());
@@ -1823,6 +1855,103 @@ export class VinylPlayer {
             return { trackNumber: parseInt(m[1], 10), artist: m[2].trim(), title: m[3].trim() };
         }
         return { trackNumber: null, artist: null, title: base.trim() };
+    }
+
+    _isLocalOrigin() {
+        const host = location.hostname;
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    }
+
+    // True when the page is open on a phone/tablet over the home network, so
+    // sending a file to the local server means a Wi-Fi transfer to the user's PC.
+    _localTransferNotice(action = 'processing') {
+        if (this._isLocalOrigin()) return '';
+        return `Local network transfer: this file goes to the PC running BP Vinyl over Wi-Fi for ${action}. It is not uploaded to the internet, but it uses Wi-Fi bandwidth and temporary disk space on the PC.`;
+    }
+
+    _isLargeFile(file) {
+        return !!file && Number(file.size) > LARGE_FILE_BYTES;
+    }
+
+    _isLowPower() {
+        return document.body.classList.contains('low-power');
+    }
+
+    // Defer non-essential background work (tag/chapter scanning) in low-power mode
+    // so playback stays responsive on weaker computers.
+    _runBackground(task) {
+        if (!this._isLowPower()) { task(); return; }
+        if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => { try { task(); } catch (e) { console.warn(e); } }, { timeout: 2500 });
+        } else {
+            setTimeout(() => { try { task(); } catch (e) { console.warn(e); } }, 900);
+        }
+    }
+
+    _newJobId() {
+        const raw = window.crypto?.randomUUID
+            ? crypto.randomUUID().replace(/-/g, '')
+            : Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2);
+        return raw.replace(/[^a-f0-9]/gi, '').toLowerCase().slice(0, 16).padEnd(16, '0');
+    }
+
+    async _serverFFmpegInfo() {
+        try {
+            const res = await fetch('/api/ffmpeg');
+            if (!res.ok) return null;
+            const info = await res.json();
+            return info?.available ? info : null;
+        } catch { return null; }
+    }
+
+    async _serverFFmpegAvailable() {
+        return !!(await this._serverFFmpegInfo());
+    }
+
+    _formatBytes(bytes) {
+        const n = Number(bytes);
+        if (!Number.isFinite(n) || n <= 0) return '';
+        if (n >= 1024 ** 3) return (n / (1024 ** 3)).toFixed(2) + ' GB';
+        if (n >= 1024 ** 2) return (n / (1024 ** 2)).toFixed(1) + ' MB';
+        return Math.max(1, Math.round(n / 1024)) + ' KB';
+    }
+
+    /** Cached jsmediatags read: avoids re-parsing the same file on replay/export. */
+    _readTags(file, handlers) {
+        if (!window.jsmediatags) {
+            handlers?.onError?.(new Error('Tag reader unavailable'));
+            return;
+        }
+        const key = `${file.name}|${file.size}|${file.lastModified || 0}`;
+        if (!this._tagsCache) this._tagsCache = new Map();
+        if (this._tagsCache.has(key)) {
+            const tags = this._tagsCache.get(key);
+            Promise.resolve().then(() => {
+                if (tags) handlers?.onSuccess?.({ tags });
+                else handlers?.onError?.(new Error('Tag read unavailable'));
+            });
+            return;
+        }
+        window.jsmediatags.read(file, {
+            onSuccess: (tag) => {
+                const picLen = tag?.tags?.picture?.data?.length || 0;
+                if (picLen <= TAG_CACHE_PICTURE_LIMIT) {
+                    if (this._tagsCache.size >= TAG_CACHE_LIMIT) {
+                        this._tagsCache.delete(this._tagsCache.keys().next().value);
+                    }
+                    this._tagsCache.set(key, tag.tags);
+                }
+                handlers?.onSuccess?.(tag);
+            },
+            onError: (err) => handlers?.onError?.(err),
+        });
+    }
+
+    _releaseTranscode(track) {
+        if (!track?._transcodeJobId) return;
+        const jobId = track._transcodeJobId;
+        track._transcodeJobId = null;
+        try { fetch(`/api/transcode?job=${jobId}`, { method: 'DELETE' }).catch(() => { }); } catch { }
     }
 
     async handleFileUpload(files) {
@@ -2081,6 +2210,9 @@ export class VinylPlayer {
         const videoId = YouTubeService.extractId(url);
         const playlistId = YouTubeService.extractPlaylistId(url);
         if ((!videoId && !playlistId) || !this.elements.youtubeMount) throw new Error('Invalid YouTube URL');
+        // If the URL references a playlist, expand it into all its videos
+        // (server resolves titles via oEmbed) before loading the track.
+        if (playlistId) await this._expandYouTubePlaylist(playlistId);
 
         this.youtubePlayer?.destroy();
         this.isYouTube = true;
@@ -2095,9 +2227,13 @@ export class VinylPlayer {
         const existingIndex = this.playlistManager.playlist.findIndex((track) => track.youtubeUrl === url);
         if (existingIndex >= 0) {
             this.playlistManager.currentTrackIndex = existingIndex;
-        } else {
+        } else if (videoId) {
             this.playlistManager.addTracks([{ title: playlistId ? `YouTube playlist (${playlistId})` : `YouTube video (${videoId})`, youtubeUrl: url, youtubeVideoId: videoId, youtubePlaylistId: playlistId, isYouTube: true, isVideo: true }]);
             this.playlistManager.currentTrackIndex = this.playlistManager.playlist.length - 1;
+        } else if (this.playlistManager.playlist.length) {
+            // Pure playlist link (e.g. https://www.youtube.com/playlist?list=ID):
+            // tracks were expanded above; select the first one.
+            this.playlistManager.currentTrackIndex = 0;
         }
         this.renderQueue();
         const onState = (state) => {
@@ -2118,12 +2254,16 @@ export class VinylPlayer {
                 this.elements.progressBar.value = info.duration ? (info.currentTime / info.duration) * 100 : 0;
             }
         };
+        // For pure playlist links (no single videoId), load the current
+        // (first) expanded track's video into the player.
+        const currentTrack = this.playlistManager.getCurrentTrack();
+        const playerVideoId = videoId || (currentTrack && currentTrack.youtubeVideoId) || null;
         // youtube-nocookie is tried first (fewer cookies); some browsers/
         // adblockers refuse that host ("refused to connect") while allowing
         // www.youtube.com — retry there once before giving up. Localhost
         // itself does not block embeds.
         let retriedOnMainHost = false;
-        const createWithHost = (host) => YouTubeService.createPlayer(this.elements.youtubeMount, videoId, onState, onInfo, playlistId, host, () => {
+        const createWithHost = (host) => YouTubeService.createPlayer(this.elements.youtubeMount, playerVideoId, onState, onInfo, playlistId, host, () => {
             if (!retriedOnMainHost) {
                 retriedOnMainHost = true;
                 this.youtubePlayer?.destroy();
@@ -2132,9 +2272,45 @@ export class VinylPlayer {
                 this.showNotification('YouTube player was blocked (adblocker, browser privacy settings, or this video forbids embedding). Try disabling the blocker for this page, or open the video on YouTube.', 'error');
             }
         });
-        this.youtubePlayer = createWithHost('www.youtube-nocookie.com');
-        this.updateYouTubeInfo(videoId, playlistId);
+        if (playerVideoId) {
+            this.youtubePlayer = createWithHost('www.youtube-nocookie.com');
+            this.updateYouTubeInfo(playerVideoId, playlistId);
+        }
         this.showNotification(playlistId ? 'YouTube playlist loaded' : 'YouTube video loaded', 'success');
+    }
+
+    // Expand a playlist URL (watch?v=X&list=Y or playlist?list=Y) into all
+    // of its videos. The dev server exposes /api/ytplaylist?list=ID which
+    // fetches the playlist page server-side and resolves each video's
+    // title/author via oEmbed. Failures leave the playlist as-is.
+    async _expandYouTubePlaylist(playlistId) {
+        if (!playlistId || typeof fetch !== 'function') return;
+        try {
+            const res = await fetch(`/api/ytplaylist?list=${encodeURIComponent(playlistId)}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            const videos = Array.isArray(data?.videos) ? data.videos : [];
+            if (!videos.length) return;
+            const existing = new Set(this.playlistManager.playlist.map(t => t.youtubeVideoId).filter(Boolean));
+            const tracks = videos
+                .filter(v => v && typeof v.id === 'string' && v.id.length)
+                .filter(v => !existing.has(v.id))
+                .map((v, index) => ({
+                    title: v.title || `YouTube item ${index + 1}`,
+                    artist: v.author || '',
+                    youtubeUrl: `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}&list=${encodeURIComponent(playlistId)}`,
+                    youtubeVideoId: v.id,
+                    youtubePlaylistId: playlistId,
+                    isYouTube: true,
+                    isVideo: true
+                }));
+            if (tracks.length) {
+                this.playlistManager.addTracks(tracks);
+                this.renderQueue();
+            }
+        } catch (e) {
+            console.warn('YouTube playlist expansion failed:', e);
+        }
     }
 
     syncYouTubePlaylist(videoIds, playlistId) {
@@ -2279,7 +2455,7 @@ export class VinylPlayer {
         // source was found") while the UI still shows the track. A blob:
         // string can also be dead already (revoked elsewhere), so verify it
         // actually resolves before trusting it.
-        if (track.file && (!track.source || !track.source.startsWith('blob:'))) {
+        if (track.file && (!track.source || (!track.source.startsWith('blob:') && !track._transcoded))) {
             track.source = URL.createObjectURL(track.file);
             track.id = track.source;
         } else if (track.file && track.source.startsWith('blob:')) {
@@ -2351,8 +2527,14 @@ export class VinylPlayer {
             if (!this._chapterExtractionCache) this._chapterExtractionCache = new Map();
             let promise = this._chapterExtractionCache.get(key);
             if (!promise) {
-                promise = this.extractChapters(track.file);
+                // Low-power mode: let playback start first, then scan for chapters.
+                promise = this._isLowPower()
+                    ? new Promise((resolve) => setTimeout(resolve, 1500)).then(() => this.extractChapters(track.file))
+                    : this.extractChapters(track.file);
                 this._chapterExtractionCache.set(key, promise);
+                if (this._chapterExtractionCache.size > 20) {
+                    this._chapterExtractionCache.delete(this._chapterExtractionCache.keys().next().value);
+                }
                 this.showNotification('Finding chapters… this may take a while for large files.', 'success');
             }
             this._chaptersPromise = promise;
@@ -2417,24 +2599,34 @@ export class VinylPlayer {
         }
     }
 
-    // Transcode via the dev server's local FFmpeg (POST /api/transcode) and
-    // swap track.source to the AAC result. Returns true on success.
+    // Transcode via the dev server's local FFmpeg (POST /api/transcode). The
+    // server streams the output to a temp file and returns a Range-capable URL,
+    // so even a large transcoded audiobook is never held in browser memory.
     async _tryLocalTranscode(track) {
         try {
             const info = await (await fetch('/api/ffmpeg')).json().catch(() => null);
             if (!info?.available) return false;
-            this.showNotification('Transcoding with local FFmpeg…', 'success');
-            const jobId = (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(16).slice(2)).slice(0, 16);
+            const notice = this._localTransferNotice('converting the file for playback');
+            this.showNotification(notice || 'Transcoding with local FFmpeg…', 'success');
+            const jobId = this._newJobId();
             const res = await fetch(`/api/transcode?job=${jobId}&name=${encodeURIComponent(track.file.name)}`, {
                 method: 'POST', body: track.file,
             });
-            if (!res.ok) return false;
-            const blob = await res.blob();
-            if (!blob.size) return false;
+            if (!res.ok) {
+                if (res.status === 507 || res.status === 429) {
+                    const msg = await res.text().catch(() => '');
+                    if (msg) this.showNotification(msg.slice(0, 260), 'error');
+                }
+                return false;
+            }
+            const data = await res.json().catch(() => null);
+            if (!data?.url) return false;
+            this._releaseTranscode(track);
             if (track.source && track.source.startsWith('blob:')) URL.revokeObjectURL(track.source);
-            track.source = URL.createObjectURL(blob);
+            track.source = data.url;
             track.id = track.source;
             track._transcoded = true;
+            track._transcodeJobId = jobId;
             return true;
         } catch {
             return false;
@@ -2825,8 +3017,12 @@ export class VinylPlayer {
         });
 
         if (track.file) {
-            jsmediatags.read(track.file, {
+            this._runBackground(() => this._readTags(track.file, {
                 onSuccess: async (tag) => {
+                    // A slow tag read can finish after the user picked another
+                    // track. Do not overwrite the new track's UI; the tags stay
+                    // cached and are reused when this track is played again.
+                    if (this.playlistManager.getCurrentTrack() !== track) return;
                     const tags = tag.tags;
                     if (tags.title) { this.elements.textTitle.textContent = tags.title; track.title = tags.title; }
                     if (tags.artist) { this.elements.textAuthor.textContent = tags.artist; track.artist = tags.artist; }
@@ -2858,13 +3054,16 @@ export class VinylPlayer {
                     let base64 = null;
                     if (tags.picture) {
                         const { data, format } = tags.picture;
-                        const bytes = new Uint8Array(data.length);
-                        for (let i = 0; i < data.length; i++) bytes[i] = data[i];
+                        // Build a Blob URL directly from the picture bytes (no base64 string).
+                        const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data);
                         const blob = new Blob([bytes], { type: format || 'image/jpeg' });
+                        if (track.artworkUrl) { try { URL.revokeObjectURL(track.artworkUrl); } catch { } }
+                        if (track.artworkThumbUrl) { try { URL.revokeObjectURL(track.artworkThumbUrl); } catch { } }
                         const objectUrl = URL.createObjectURL(blob);
                         base64 = objectUrl;
                         // Keep a small copy for Media Session (data URLs hit URL length limits).
                         track.artworkUrl = objectUrl;
+                        track.artworkThumbUrl = null;
                         try {
                             const bmp = await createImageBitmap(blob);
                             const small = document.createElement('canvas');
@@ -2925,7 +3124,7 @@ export class VinylPlayer {
                     console.log('Error reading tags:', error);
                     if (!track.lyricsText && this.playlistManager.getCurrentTrack() === track) this._setAmLyricsAttrs(track);
                 }
-            });
+            }));
         }
         this._syncMobileTrack(track);
         this._syncMobileArtworkFromVinyl();
@@ -3474,13 +3673,44 @@ export class VinylPlayer {
 
     async extractChapters(file) {
         this.log("Starting extraction...");
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        const isMp4 = SNIFF_EXTENSIONS.has(ext) || ext === 'm4a' || ext === 'm4b';
 
-        // Check for Cross-Origin Isolation
+        // 1. MP4/M4B/M4A: read only the top-level box headers and the moov
+        // atom with MP4Box. This jumps over the audio data (mdat) instead of
+        // scanning or loading a 1–2 GB file, so memory stays small.
+        if (isMp4 && typeof MP4Box !== 'undefined') {
+            const quick = await this.extractChaptersMP4BoxTargeted(file);
+            if (quick && quick.length > 0) return quick;
+            if (quick === null) {
+                // Could not read chapters from moov (e.g. only a QuickTime
+                // chapter track). Large files ask the local server FFmpeg.
+                if (this._isLargeFile(file)) {
+                    const viaServer = await this._extractChaptersServer(file);
+                    if (viaServer && viaServer.length > 0) return viaServer;
+                    return [];
+                }
+            } else {
+                return quick;
+            }
+        }
+
+        // 2. Large non-MP4 (e.g. a 2 GB MP3): never copy the whole file into
+        // FFmpeg-WASM memory. Ask the local server to read chapter metadata
+        // from a streamed temp file, then delete it.
+        if (this._isLargeFile(file)) {
+            const viaServer = await this._extractChaptersServer(file);
+            if (viaServer) return viaServer;
+            this.log('Large file: chapter extraction needs local FFmpeg on the server.');
+            return [];
+        }
+
+        // Check for Cross-Origin Isolation (FFmpeg-WASM path for smaller files)
         if (!window.crossOriginIsolated) {
             this.log("⚠️ Page is not Cross-Origin Isolated. FFmpeg might fail or be slow.");
         }
 
-        // --- Strategy: FFmpeg (Primary) ---
+        // --- Strategy: FFmpeg-WASM (small files only) ---
         try {
             this.log("Initializing FFmpeg...");
             const { fetchFile } = FFmpegUtil;
@@ -3627,6 +3857,197 @@ export class VinylPlayer {
         // --- Fallback: MP4Box ---
         this.log("Falling back to MP4Box...");
         return this.extractChaptersMP4Box(file);
+    }
+
+    _parseFfmetadata(metadata) {
+        const chapters = [];
+        let currentChapter = null;
+        for (const line of String(metadata || '').split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (trimmed === '[CHAPTER]') {
+                if (currentChapter) chapters.push(currentChapter);
+                currentChapter = { index: chapters.length + 1, title: `Chapter ${chapters.length + 1}`, startSeconds: 0 };
+            } else if (currentChapter) {
+                const eq = trimmed.indexOf('=');
+                if (eq <= 0) continue;
+                const key = trimmed.slice(0, eq);
+                const value = trimmed.slice(eq + 1);
+                if (key === 'START') currentChapter.startSeconds = parseInt(value, 10) || 0;
+                else if (key === 'title') currentChapter.title = value;
+                else if (key === 'TIMEBASE') currentChapter.timebase = value;
+            }
+        }
+        if (currentChapter) chapters.push(currentChapter);
+        chapters.forEach(ch => {
+            if (ch.timebase) {
+                const [num, den] = String(ch.timebase).split('/').map(Number);
+                ch.startSeconds = Number.isFinite(num) && Number.isFinite(den) && den ? ch.startSeconds * (num / den) : ch.startSeconds / 1000;
+            } else {
+                ch.startSeconds = ch.startSeconds / 1000;
+            }
+            delete ch.timebase;
+        });
+        chapters.sort((a, b) => a.startSeconds - b.startSeconds);
+        return chapters;
+    }
+
+    // Server-side chapter read for large files: the upload streams to a temp
+    // file, FFmpeg writes only the small ffmetadata text, and the temp files
+    // are deleted before the response ends.
+    async _extractChaptersServer(file) {
+        if (!(await this._serverFFmpegAvailable())) return null;
+        try {
+            const notice = this._localTransferNotice('reading chapter metadata');
+            if (notice) this.showNotification(notice, 'success');
+            const jobId = this._newJobId();
+            const res = await fetch(`/api/chapters?job=${jobId}&name=${encodeURIComponent(file.name)}`, {
+                method: 'POST', body: file,
+            });
+            if (!res.ok) {
+                if (res.status === 507 || res.status === 503 || res.status === 429) {
+                    const msg = await res.text().catch(() => '');
+                    if (msg) this.showNotification(msg.slice(0, 240), 'error');
+                }
+                return null;
+            }
+            const data = await res.json().catch(() => null);
+            if (!data?.ok || !data.metadata) return null;
+            return this._parseFfmetadata(data.metadata);
+        } catch {
+            return null;
+        }
+    }
+
+    _chaptersFromMp4BoxInfo(mp4boxfile, info) {
+        let chapters = [];
+        if (info.chapters && info.chapters.length > 0) {
+            chapters = info.chapters.map((ch, i) => ({
+                index: i + 1,
+                title: ch.title || `Chapter ${i + 1}`,
+                startSeconds: ch.start_time / info.timescale,
+            }));
+        }
+        if (chapters.length === 0) {
+            const chpl = this.findBox(mp4boxfile.moov, 'chpl');
+            if (chpl) {
+                if (chpl.entries) {
+                    chapters = chpl.entries.map((entry, i) => ({
+                        index: i + 1,
+                        title: entry.chapter_name || `Chapter ${i + 1}`,
+                        startSeconds: entry.start_time / info.timescale,
+                    }));
+                } else if (chpl.data) {
+                    try {
+                        const buffer = chpl.data.buffer;
+                        const view = new DataView(buffer);
+                        let offset = 8;
+                        const count = view.getUint8(offset);
+                        offset += 1;
+                        for (let i = 0; i < count; i++) {
+                            const startNs = view.getBigUint64(offset, false);
+                            offset += 8;
+                            const startSeconds = Number(startNs) / 10000000;
+                            const titleLen = view.getUint8(offset);
+                            offset += 1;
+                            const titleBytes = new Uint8Array(buffer, offset, titleLen);
+                            const title = new TextDecoder().decode(titleBytes);
+                            offset += titleLen;
+                            chapters.push({ index: i + 1, title, startSeconds });
+                        }
+                    } catch (err) {
+                        this.log(`Error parsing chpl raw: ${err.message}`);
+                    }
+                }
+            }
+        }
+        chapters.sort((a, b) => a.startSeconds - b.startSeconds);
+        return chapters;
+    }
+
+    // Read only the MP4 box headers + moov atom (never the audio mdat) so
+    // chapter extraction on a 1–2 GB audiobook is bounded and fast.
+    // Returns an array (possibly empty) when moov was parsed, or null when the
+    // file cannot be read this way (caller falls back).
+    async extractChaptersMP4BoxTargeted(file) {
+        if (typeof MP4Box === 'undefined' || !file || file.size < 16) return null;
+        try {
+            const MAX_MOOV = 128 * 1024 * 1024;
+            const CHUNK = 4 * 1024 * 1024;
+            const parts = [];
+            let offset = 0;
+            let foundMoov = false;
+            while (offset + 8 <= file.size) {
+                const head = new Uint8Array(await file.slice(offset, offset + 16).arrayBuffer());
+                if (head.length < 8) break;
+                const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+                let size = view.getUint32(0, false);
+                const type = String.fromCharCode(head[4], head[5], head[6], head[7]);
+                let headerSize = 8;
+                if (size === 1) {
+                    if (head.length < 16) break;
+                    size = Number(view.getBigUint64(8, false));
+                    headerSize = 16;
+                } else if (size === 0) {
+                    size = file.size - offset;
+                }
+                if (!Number.isFinite(size) || size < headerSize) break;
+                if (type === 'moov') {
+                    if (size > MAX_MOOV) return null;
+                    for (let pos = 0; pos < size; pos += CHUNK) {
+                        const end = Math.min(size, pos + CHUNK);
+                        const buf = await file.slice(offset + pos, offset + end).arrayBuffer();
+                        buf.fileStart = offset + pos;
+                        parts.push(buf);
+                    }
+                    foundMoov = true;
+                    break;
+                }
+                if (type === 'ftyp') {
+                    const buf = await file.slice(offset, offset + size).arrayBuffer();
+                    buf.fileStart = offset;
+                    parts.push(buf);
+                } else {
+                    // Header only: lets MP4Box skip a huge mdat without reading it.
+                    const buf = await file.slice(offset, offset + headerSize).arrayBuffer();
+                    buf.fileStart = offset;
+                    parts.push(buf);
+                }
+                if (type === 'moof') break;
+                offset += size;
+            }
+            if (!foundMoov || !parts.length) return null;
+            return await new Promise((resolve) => {
+                const mp4boxfile = MP4Box.createFile();
+                let settled = false;
+                const finish = (value) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    try { mp4boxfile.stop(); } catch { }
+                    resolve(value);
+                };
+                const timer = setTimeout(() => finish(null), 10000);
+                mp4boxfile.onReady = (info) => {
+                    try {
+                        const chapters = this._chaptersFromMp4BoxInfo(mp4boxfile, info);
+                        if (chapters.length === 0) {
+                            // A QuickTime chapter track (no chpl) still needs FFmpeg.
+                            const hasChapterTrack = (info.metadataTracks && info.metadataTracks.length > 0)
+                                || (info.tracks || []).some(tr => tr.type === 'metadata' || tr.type === 'text' || tr.codec === 'text' || tr.codec === 'tx3g');
+                            if (hasChapterTrack) { finish(null); return; }
+                        }
+                        finish(chapters);
+                    } catch { finish(null); }
+                };
+                mp4boxfile.onError = () => finish(null);
+                try {
+                    for (const part of parts) mp4boxfile.appendBuffer(part);
+                    if (typeof mp4boxfile.flush === 'function') mp4boxfile.flush();
+                } catch { finish(null); }
+            });
+        } catch {
+            return null;
+        }
     }
 
     extractChaptersMP4Box(file) {
@@ -3986,7 +4407,7 @@ export class VinylPlayer {
 
     async loadAlbumCoverFromFile(file, track) {
         return new Promise((resolve) => {
-            jsmediatags.read(file, {
+            this._readTags(file, {
                 onSuccess: (tag) => {
                     const tags = tag.tags;
                     // Update title and author from tags if available
@@ -4004,23 +4425,30 @@ export class VinylPlayer {
                     }
                     if (tags.picture) {
                         const { data, format } = tags.picture;
-                        let base64String = "";
-                        for (let i = 0; i < data.length; i++) {
-                            base64String += String.fromCharCode(data[i]);
-                        }
-                        const base64 = "data:" + format + ";base64," + window.btoa(base64String);
-                        const img = new Image();
-                        img.crossOrigin = "Anonymous";
-                        img.onload = () => {
-                            this.albumCoverImg = img;
-                            resolve();
-                        };
-                        img.onerror = () => {
+                        try {
+                            // Blob URL directly from bytes: no base64 string copy.
+                            const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data);
+                            if (track._exportCoverUrl) { try { URL.revokeObjectURL(track._exportCoverUrl); } catch { } }
+                            const url = URL.createObjectURL(new Blob([bytes], { type: format || 'image/jpeg' }));
+                            const img = new Image();
+                            img.crossOrigin = 'Anonymous';
+                            img.onload = () => {
+                                this.albumCoverImg = img;
+                                track._exportCoverUrl = url;
+                                resolve();
+                            };
+                            img.onerror = () => {
+                                try { URL.revokeObjectURL(url); } catch { }
+                                console.warn('Failed to load album cover image');
+                                this.albumCoverImg = null;
+                                resolve();
+                            };
+                            img.src = url;
+                        } catch {
                             console.warn('Failed to load album cover image');
                             this.albumCoverImg = null;
                             resolve();
-                        };
-                        img.src = base64;
+                        }
                     } else {
                         resolve();
                     }
@@ -4073,6 +4501,9 @@ export class VinylPlayer {
     }
 
     async captureTrackAudio(track) {
+        if (track?.file && track.file.size > 128 * 1024 * 1024) {
+            throw new Error('This file is too large for the in-browser FFmpeg export (over 128 MB). Use the Real-time export, which streams the file.');
+        }
         const sampleRate = 48000;
         let audioBuffer;
         // Fetch the audio file as array buffer
@@ -4173,6 +4604,7 @@ export class VinylPlayer {
     }
 
     cleanupTrack(track) {
+        if (track?._exportCoverUrl) { try { URL.revokeObjectURL(track._exportCoverUrl); } catch { } track._exportCoverUrl = null; }
         if (track && track.isLocal && track.source) {
             // Never revoke a URL the media elements are still using, and never
             // blank their src underneath a pending play() — that aborts the
@@ -4183,7 +4615,8 @@ export class VinylPlayer {
                 this.localVideo.pause();
                 return;
             }
-            URL.revokeObjectURL(track.source);
+            if (track.source.startsWith('blob:')) URL.revokeObjectURL(track.source);
+            this._releaseTranscode(track);
             track.source = '';
         }
     }
@@ -4467,7 +4900,9 @@ export class VinylPlayer {
 
     /** Remove a track at the given queue index. */
     removeFromQueue(index) {
+        const removedTrack = this.playlistManager.queue[index];
         const result = this.playlistManager.removeAt(index);
+        if (result) this._releaseTranscode(removedTrack);
         if (!result) return;
 
         if (this.playlistManager.queue.length === 0) {
@@ -4516,9 +4951,16 @@ export class VinylPlayer {
         this._ffmpegSetProgress(0);
     }
 
+    _ffmpegSetCancelable(on) {
+        const btn = document.getElementById('ffmpegCancelBtn');
+        if (btn) btn.style.display = on ? 'inline-flex' : 'none';
+    }
+
     _ffmpegHideProgress() {
         const area = this.elements.ffmpegProgressArea;
         if (area) area.style.display = 'none';
+        this._ffmpegAbort = null;
+        this._ffmpegSetCancelable(false);
     }
 
     _ffmpegSetStatus(msg) {
@@ -4582,10 +5024,11 @@ export class VinylPlayer {
 
     async _getExportCoverBytes() {
         const source = this.albumCoverImg?.src;
-        if (source?.startsWith('data:')) {
-            const base64 = source.split(',')[1] || '';
-            const binary = atob(base64);
-            return new Uint8Array([...binary].map((char) => char.charCodeAt(0)));
+        if (source && (source.startsWith('blob:') || source.startsWith('data:'))) {
+            try {
+                const response = await fetch(source);
+                return new Uint8Array(await response.arrayBuffer());
+            } catch { /* fall back to the default cover */ }
         }
         const response = await fetch(new URL('images/xmasvinyl.png', document.baseURI));
         return new Uint8Array(await response.arrayBuffer());
@@ -4597,6 +5040,7 @@ export class VinylPlayer {
         if (!file) { this.showNotification('No local file loaded.', 'error'); return; }
 
         const grid = this.elements.ffmpegMetaGrid;
+        if (this._isLargeFile(file)) return this._ffmpegServerAnalyze(file, grid);
         if (grid) grid.innerHTML = '<div class="ffmpeg-meta-loading">Analyzing...</div>';
 
         this._ffmpegShowProgress('Analyzing file...');
@@ -4661,6 +5105,9 @@ export class VinylPlayer {
     async ffmpegConvertToFormat() {
         const file = this.currentFile;
         if (!file) { this.showNotification('No local file loaded.', 'error'); return; }
+        if (this._isLargeFile(file)) {
+            return this._ffmpegServerConvert(file, this.elements.ffmpegOutputFormat?.value || 'mp3');
+        }
 
         this._ffmpegShowProgress('Preparing conversion...');
 
@@ -4755,6 +5202,9 @@ export class VinylPlayer {
         const file = this.currentFile;
         if (!file) { this.showNotification('No local file loaded.', 'error'); return; }
         if (endSec <= startSec) { this.showNotification('End time must be after start time.', 'error'); return; }
+        if (this._isLargeFile(file)) {
+            return this._ffmpegServerTrim(file, startSec, endSec);
+        }
 
         this._ffmpegShowProgress('Preparing trim...');
 
@@ -4817,6 +5267,178 @@ export class VinylPlayer {
      *   0:00 Song Title
      *   [0:00] Song Title - Artist Name
      */
+    // ---- FFmpeg tools on large files (server-side, streamed, no whole-file RAM) ----
+
+    _ffmpegRenderMetaGrid(log, file) {
+        const grid = this.elements.ffmpegMetaGrid;
+        if (!grid) return;
+        const durationMatch = /Duration:\s*([\d:.]+)/.exec(log);
+        const bitrateMatch = /bitrate:\s*(\d+\s*kb\/s)/.exec(log);
+        const audioMatch = /Audio:\s*([^\s,]+).*?(\d+ Hz).*?(\d+ kb\/s)?/.exec(log);
+        const videoMatch = /Video:\s*([^\s,]+)/.exec(log);
+        const meta = {
+            Duration: durationMatch ? durationMatch[1] : '—',
+            Bitrate: bitrateMatch ? bitrateMatch[1] : '—',
+            'Audio Codec': audioMatch ? audioMatch[1] : '—',
+            'Sample Rate': audioMatch ? audioMatch[2] : '—',
+            'Video Codec': videoMatch ? videoMatch[1] : 'None',
+            'File Size': this._formatBytes(file.size) || `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
+        };
+        grid.innerHTML = Object.entries(meta).map(([k, v]) => `
+                    <div class="ffmpeg-meta-item">
+                        <div class="ffmpeg-meta-label">${k}</div>
+                        <div class="ffmpeg-meta-value">${v}</div>
+                    </div>`).join('');
+    }
+
+    async _ffmpegServerAnalyze(file, grid) {
+        if (grid) grid.innerHTML = '<div class="ffmpeg-meta-loading">Analyzing...</div>';
+        this._ffmpegShowProgress(`Reading metadata: ${file.name} (${this._formatBytes(file.size)})`);
+        const controller = new AbortController();
+        this._ffmpegAbort = controller;
+        this._ffmpegSetCancelable(true);
+        try {
+            const info = await this._serverFFmpegInfo();
+            if (!info) {
+                throw new Error('This file is large (over 64 MB), so it is analyzed with local FFmpeg on the server instead of the in-browser WASM core. Start the app with "npm start" and install FFmpeg.');
+            }
+            const freeText = info.tempFreeBytes ? ` · temporary folder free: ${this._formatBytes(info.tempFreeBytes)}` : '';
+            const notice = this._localTransferNotice('reading metadata');
+            this._ffmpegSetStatus((notice
+                ? 'Local Wi-Fi transfer: sending the file to the PC for metadata analysis…'
+                : 'Sending the file to the local server for metadata analysis…') + freeText);
+            const jobId = this._newJobId();
+            const res = await fetch(`/api/tools?mode=analyze&job=${jobId}&name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, signal: controller.signal });
+            if (!res.ok) throw new Error((await res.text().catch(() => '')).slice(0, 300) || `Analyze failed (${res.status})`);
+            const data = await res.json();
+            if (!data?.ok) throw new Error('Analyze failed');
+            this._ffmpegRenderMetaGrid(data.log || '', file);
+            this._ffmpegSetProgress(100);
+            this._ffmpegSetStatus('Analysis complete.');
+            if (notice) this.showNotification(notice, 'success');
+        } catch (err) {
+            if (err?.name === 'AbortError') {
+                if (grid) grid.innerHTML = '<div class="ffmpeg-meta-loading">Analysis cancelled</div>';
+                this._ffmpegSetStatus('Cancelled.');
+            } else {
+                console.error('FFmpeg server analyze error:', err);
+                if (grid) grid.innerHTML = `<div class="ffmpeg-meta-loading" style="color:hsl(0,70%,65%)">${this._escHtml(err.message)}</div>`;
+                this._ffmpegSetStatus('Error: ' + err.message);
+                this.showNotification('Analysis failed: ' + err.message, 'error');
+            }
+        } finally {
+            if (this._ffmpegAbort === controller) this._ffmpegAbort = null;
+            this._ffmpegSetCancelable(false);
+        }
+    }
+
+    _ffmpegEstimateOutput(file, format) {
+        const media = this.isVideo ? this.localVideo : this.localAudio;
+        const dur = Number(this.elements.duration?.dataset.seconds || media?.duration || 0);
+        const kbps = { mp3: 192, m4a: 192, m4b: 128, ogg: 128, flac: 900, wav: 1536 }[format] || 192;
+        if (!Number.isFinite(dur) || dur <= 0) return null;
+        return Math.round((kbps * 1000 / 8) * dur);
+    }
+
+    _ffmpegDirectDownload(url, filename) {
+        const a = document.createElement('a');
+        a.href = `${url}&download=1`;
+        a.download = filename || '';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        // Temp output on the server is removed by TTL too; delete it sooner.
+        const jobMatch = /[?&]job=([a-f0-9]+)/.exec(url);
+        if (jobMatch) {
+            setTimeout(() => {
+                try { fetch(`/api/tools?job=${jobMatch[1]}`, { method: 'DELETE' }).catch(() => { }); } catch { }
+            }, 10 * 60 * 1000);
+        }
+    }
+
+    async _ffmpegServerConvert(file, format) {
+        const fallbackName = file.name.replace(/\.[^.]+$/, '') + `_converted.${format}`;
+        const estimate = this._ffmpegEstimateOutput(file, format);
+        const detail = `${file.name} (${this._formatBytes(file.size)})` + (estimate ? ` · estimated output ~${this._formatBytes(estimate)}` : '');
+        this._ffmpegShowProgress(`Converting ${detail}`);
+        const controller = new AbortController();
+        this._ffmpegAbort = controller;
+        this._ffmpegSetCancelable(true);
+        try {
+            const info = await this._serverFFmpegInfo();
+            if (!info) {
+                throw new Error('This file is large (over 64 MB), so conversion uses local FFmpeg on the server instead of the in-browser WASM core. Start the app with "npm start" and install FFmpeg.');
+            }
+            const freeText = info.tempFreeBytes ? ` · temporary folder free: ${this._formatBytes(info.tempFreeBytes)}` : '';
+            const notice = this._localTransferNotice('converting the file');
+            this._ffmpegSetStatus((notice
+                ? 'Local Wi-Fi transfer to the PC, temporary disk copy, then FFmpeg encoding…'
+                : 'Streaming to the local server, temporary disk copy, then FFmpeg encoding…') + freeText);
+            const jobId = this._newJobId();
+            const res = await fetch(`/api/tools?mode=convert&job=${jobId}&name=${encodeURIComponent(file.name)}&format=${encodeURIComponent(format)}`, { method: 'POST', body: file, signal: controller.signal });
+            if (!res.ok) throw new Error((await res.text().catch(() => '')).slice(0, 300) || `Conversion failed (${res.status})`);
+            const data = await res.json();
+            if (!data?.url) throw new Error('Conversion failed');
+            this._ffmpegSetStatus('Conversion done. Starting download…');
+            this._ffmpegSetProgress(100);
+            this._ffmpegDirectDownload(data.url, data.name || fallbackName);
+            this.showNotification(`Converted: ${data.name || fallbackName}`, 'success');
+        } catch (err) {
+            if (err?.name === 'AbortError') {
+                this._ffmpegSetStatus('Cancelled.');
+            } else {
+                console.error('FFmpeg server convert error:', err);
+                this._ffmpegSetStatus('Error: ' + err.message);
+                this.showNotification('Conversion failed: ' + err.message, 'error');
+            }
+        } finally {
+            if (this._ffmpegAbort === controller) this._ffmpegAbort = null;
+            this._ffmpegSetCancelable(false);
+        }
+    }
+
+    async _ffmpegServerTrim(file, startSec, endSec) {
+        const media = this.isVideo ? this.localVideo : this.localAudio;
+        const dur = Number(this.elements.duration?.dataset.seconds || media?.duration || 0);
+        const estimate = Number.isFinite(dur) && dur > 0 ? Math.round(file.size * Math.min(1, (endSec - startSec) / dur)) : null;
+        const detail = `${file.name} (${this._formatBytes(file.size)}) · ${this.formatTime(startSec)} → ${this.formatTime(endSec)}` + (estimate ? ` · estimated output ~${this._formatBytes(estimate)}` : '');
+        this._ffmpegShowProgress(`Trimming ${detail}`);
+        const controller = new AbortController();
+        this._ffmpegAbort = controller;
+        this._ffmpegSetCancelable(true);
+        try {
+            const info = await this._serverFFmpegInfo();
+            if (!info) {
+                throw new Error('This file is large (over 64 MB), so trimming uses local FFmpeg on the server instead of the in-browser WASM core. Start the app with "npm start" and install FFmpeg.');
+            }
+            const freeText = info.tempFreeBytes ? ` · temporary folder free: ${this._formatBytes(info.tempFreeBytes)}` : '';
+            const notice = this._localTransferNotice('trimming the file');
+            this._ffmpegSetStatus((notice
+                ? 'Local Wi-Fi transfer to the PC, temporary disk copy, then FFmpeg trim…'
+                : 'Streaming to the local server, temporary disk copy, then FFmpeg trim…') + freeText);
+            const jobId = this._newJobId();
+            const res = await fetch(`/api/tools?mode=trim&job=${jobId}&name=${encodeURIComponent(file.name)}&start=${encodeURIComponent(startSec)}&end=${encodeURIComponent(endSec)}`, { method: 'POST', body: file, signal: controller.signal });
+            if (!res.ok) throw new Error((await res.text().catch(() => '')).slice(0, 300) || `Trim failed (${res.status})`);
+            const data = await res.json();
+            if (!data?.url) throw new Error('Trim failed');
+            this._ffmpegSetStatus('Trim done. Starting download…');
+            this._ffmpegSetProgress(100);
+            this._ffmpegDirectDownload(data.url, data.name || `${file.name}_trim.${(file.name.match(/\.[^.]+$/) || ['.mp3'])[0]}`);
+            this.showNotification(`Trimmed: ${data.name || file.name}`, 'success');
+        } catch (err) {
+            if (err?.name === 'AbortError') {
+                this._ffmpegSetStatus('Cancelled.');
+            } else {
+                console.error('FFmpeg server trim error:', err);
+                this._ffmpegSetStatus('Error: ' + err.message);
+                this.showNotification('Trim failed: ' + err.message, 'error');
+            }
+        } finally {
+            if (this._ffmpegAbort === controller) this._ffmpegAbort = null;
+            this._ffmpegSetCancelable(false);
+        }
+    }
+
     parseTimestampInput() {
         const textarea = document.getElementById('timestampInput');
         const text = textarea ? textarea.value.trim() : '';

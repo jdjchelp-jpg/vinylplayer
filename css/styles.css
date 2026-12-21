@@ -4529,3 +4529,27 @@ body.appearance-light .vc-del { color: rgba(13,22,40,.75); }
         font: 700 0.98rem 'Outfit', sans-serif; cursor: pointer;
     }
 }
+
+/* Low-power mode (Settings → Low-power): turn off decorative motion, blur and
+   transitions so playback stays responsive on weaker computers and phones. */
+body.low-power .vinyl-record,
+body.low-power .vinyl-cover,
+body.low-power .lyrics-vinyl,
+body.low-power .mobile-artwork {
+    animation: none !important;
+}
+body.low-power .vinyl-cover,
+body.low-power .vinyl-record,
+body.low-power .mobile-album-card,
+body.low-power .mobile-book-card,
+body.low-power .mobile-song-row {
+    transition: none !important;
+}
+body.low-power .glass-nav,
+body.low-power .menu-items,
+body.low-power .modal-content,
+body.low-power .queue-panel,
+body.low-power .mobile-more-panel {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}

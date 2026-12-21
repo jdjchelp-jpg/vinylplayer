@@ -5,7 +5,15 @@ Your computer runs a small Node.js server; your files stay on your disk and are
 played in your browser — on the computer itself, or on a phone/tablet anywhere
 on the same home Wi-Fi. No account, no uploads, no cloud hosting required.
 
-![Vinyl Player](images/screenshot-extra-3.png)
+![Vinyl Player](images/screenshot-player.png)
+
+## 📸 Screenshots
+
+| | |
+|---|---|
+| ![Song information](images/screenshot-song-info.png) Song information | ![Up next queue](images/screenshot-queue.png) Up next queue |
+| ![Supported formats](images/screenshot-formats.png) Supported formats | ![Main menu](images/screenshot-menu.png) Main menu |
+| ![Christmas vinyl player](images/screenshot-player-xmas.png) Player (holiday vinyl) | |
 
 ## Quick start (on your computer)
 
@@ -73,6 +81,36 @@ Wi-Fi/Wired → IP address).
 - **Metadata, chapters, lyrics** are parsed locally in the browser
   (jsmediatags + MP4Box; ID3/Vorbis/MP4 tags, embedded lyrics, sidecar
   `.lrc`/`.ttml`/`.srt`/`.vtt`/`.txt` files).
+
+## 📦 Large files (1–2 GB audiobooks) and low-end PCs
+
+BP Vinyl streams local media instead of loading whole files into memory:
+
+- **Playback** uses the browser's native `<audio>` element with the original
+  local file (a Blob URL, no base64 copy and no full decode). Seeking uses
+  HTTP Range requests.
+- **M4B chapters/metadata** are read with MP4Box by jumping to the `moov`
+  atom only — the audio data is never scanned or copied. File name, title,
+  artist, duration and chapter list are cached in memory so replaying does
+  not re-scan the file.
+- **FFmpeg** is used only when needed: when the browser cannot decode the
+  codec (auto-transcode, only if local FFmpeg is installed) or when you ask
+  for a tool/export. Large files (over 64 MB) use the local Node server:
+  uploads stream to a temp file, FFmpeg writes a temp output, and the result
+  is served back with Range support (no whole-file JS buffer). Temp files are
+  deleted after use and abandoned ones are swept on the next server start.
+- **Storage checks:** before conversion the server checks free space in the
+  OS temp folder (Node 18.15+) and returns a clear error if space is low.
+- **One heavy FFmpeg job at a time** by default (`BP_FFMPEG_CONCURRENCY=1`,
+  queue size `BP_FFMPEG_QUEUE_MAX=6`); finished outputs expire after 30 min
+  (`BP_TEMP_TTL_SECONDS`).
+- **Phone over Wi-Fi:** when a phone sends a file to the PC for transcoding,
+  metadata analysis, chapters or video encoding, the app shows a “Local
+  network transfer” notice. It is not an internet upload, but it uses Wi-Fi
+  bandwidth and temporary disk space on the PC.
+- **Low-power mode:** Settings → Low-power turns off record/artwork spinning
+  and blur, defers tag/chapter scanning, and limits library artwork previews.
+  Useful on weak PCs and phones.
 
 ## 🌐 Works offline? What needs internet?
 

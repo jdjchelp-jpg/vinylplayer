@@ -781,6 +781,13 @@
                     <span class="slider round"></span>
                 </label>
             </div>
+            <div class="setting-item">
+                <span>Low-power mode (less animation, deferred background work)</span>
+                <label class="switch">
+                    <input type="checkbox" id="lowPowerToggle">
+                    <span class="slider round"></span>
+                </label>
+            </div>
 
             <div class="setting-item">
                 <span>Interface size</span>
@@ -1098,6 +1105,7 @@
                     <div class="ffmpeg-progress-bar" id="ffmpegProgressBar"></div>
                 </div>
                 <div class="ffmpeg-status" id="ffmpegStatus">Loading FFmpeg...</div>
+                <button class="modal-btn secondary" id="ffmpegCancelBtn" type="button" style="display:none;margin-top:10px;">Cancel</button>
             </div>
         </div>
     </div>

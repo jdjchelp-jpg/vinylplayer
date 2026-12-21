@@ -455,22 +455,50 @@ export class ExportEngine {
         setTimeout(() => this._finishExport(), 1500);
     }
 
+    /** Duration from metadata only (no full audio decode). */
+    _getTrackDuration(track) {
+        if (typeof track.duration === 'number' && Number.isFinite(track.duration) && track.duration > 0) {
+            return Promise.resolve(track.duration);
+        }
+        return new Promise((resolve) => {
+            try {
+                const audio = new Audio();
+                audio.preload = 'metadata';
+                const url = URL.createObjectURL(track.file);
+                const done = (value) => {
+                    audio.removeAttribute('src');
+                    try { audio.load(); } catch { }
+                    URL.revokeObjectURL(url);
+                    resolve(Number.isFinite(value) && value > 0 ? value : 0);
+                };
+                audio.addEventListener('loadedmetadata', () => done(audio.duration), { once: true });
+                audio.addEventListener('error', () => done(0), { once: true });
+                audio.src = url;
+            } catch { resolve(0); }
+        });
+    }
+
     _extractArtwork(file) {
-        if (!file || !window.jsmediatags) return Promise.resolve(null);
+        if (!file) return Promise.resolve(null);
+        const read = (handlers) => {
+            if (this.player && typeof this.player._readTags === 'function') this.player._readTags(file, handlers);
+            else if (window.jsmediatags) window.jsmediatags.read(file, handlers);
+            else handlers.onError?.(new Error('Tag reader unavailable'));
+        };
         return new Promise(resolve => {
             try {
-                window.jsmediatags.read(file, {
+                read({
                     onSuccess: (result) => {
                         const pic = result.tags?.picture;
                         if (!pic) return resolve(null);
                         try {
-                            let binary = '';
-                            const data = pic.data;
-                            for (let i = 0; i < data.length; i++) binary += String.fromCharCode(data[i]);
+                            // Blob URL directly from bytes: no base64 string copy.
+                            const bytes = pic.data instanceof Uint8Array ? pic.data : Uint8Array.from(pic.data);
+                            const url = URL.createObjectURL(new Blob([bytes], { type: pic.format || 'image/jpeg' }));
                             const img = new Image();
-                            img.onload = () => resolve(img);
-                            img.onerror = () => resolve(null);
-                            img.src = `data:${pic.format};base64,${btoa(binary)}`;
+                            img.onload = () => { try { URL.revokeObjectURL(url); } catch { } resolve(img); };
+                            img.onerror = () => { try { URL.revokeObjectURL(url); } catch { } resolve(null); };
+                            img.src = url;
                         } catch { resolve(null); }
                     },
                     onError: () => resolve(null),
@@ -503,27 +531,32 @@ export class ExportEngine {
         }
 
         this._showOverlay(label, fps, 'local FFmpeg');
+        const transferNotice = this.player._localTransferNotice?.('video encoding');
+        if (transferNotice) {
+            this._setStatus('Local Wi-Fi transfer: audio goes to the PC running BP Vinyl for encoding. It is not uploaded to the internet, but it uses Wi-Fi bandwidth and temporary disk space on the PC.');
+            this.player.showNotification(transferNotice, 'success');
+        }
         const jobId = (window.crypto?.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(16).slice(2)).slice(0, 16);
         try {
             // Upload audio first (streamed from disk, no full in-memory copy).
             for (let i = 0; i < queue.length; i++) {
                 if (this.cancelRequested) throw new Error('Export cancelled.');
                 this._setTrack(`Uploading audio ${i + 1}/${queue.length}: ${queue[i].title || 'Untitled'}`);
-                this._setStatus('Uploading audio to the local FFmpeg server…');
+                this._setStatus('Sending audio to the PC running BP Vinyl over the local network…');
                 const up = await fetch(`/api/render/audio?job=${jobId}&name=${encodeURIComponent(queue[i].file.name)}`, {
                     method: 'POST', body: queue[i].file,
                 });
                 if (!up.ok) throw new Error(`Audio upload failed (${up.status})`);
             }
 
-            // Decode durations for chapter timings (same as Turbo).
+            // Read durations from media metadata only; never decode the whole
+            // file into memory just to learn its length.
             const durations = [];
-            const audioCtx = new AudioContext({ sampleRate: 48000 });
             for (const track of queue) {
-                const buf = await audioCtx.decodeAudioData(await track.file.arrayBuffer());
-                durations.push(buf.duration);
+                const d = await this._getTrackDuration(track);
+                if (!d) throw new Error(`Could not read the duration of: ${track.title || track.file?.name || 'track'}`);
+                durations.push(d);
             }
-            await audioCtx.close();
             let total = 0;
             for (const d of durations) total += d;
             const { chapters } = await this._buildChapters(queue, durations, total);
