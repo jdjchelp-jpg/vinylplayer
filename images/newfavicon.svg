@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="BP Vinyl record">
+  <defs>
+    <radialGradient id="gold" cx="50%" cy="50%" r="50%">
+      <stop offset="78%" stop-color="#c9a227"/>
+      <stop offset="92%" stop-color="#e8c766"/>
+      <stop offset="100%" stop-color="#a87f14"/>
+    </radialGradient>
+    <radialGradient id="silver" cx="50%" cy="50%" r="50%">
+      <stop offset="80%" stop-color="#9aa0a6"/>
+      <stop offset="100%" stop-color="#d7dbdf"/>
+    </radialGradient>
+    <radialGradient id="disc" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#262626"/>
+      <stop offset="70%" stop-color="#101010"/>
+      <stop offset="100%" stop-color="#050505"/>
+    </radialGradient>
+    <radialGradient id="label" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#8f8f8f"/>
+      <stop offset="100%" stop-color="#565656"/>
+    </radialGradient>
+  </defs>
+  <circle cx="512" cy="512" r="512" fill="url(#gold)"/>
+  <circle cx="512" cy="512" r="470" fill="url(#silver)"/>
+  <circle cx="512" cy="512" r="442" fill="url(#disc)"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="5">
+    <circle cx="512" cy="512" r="415"/>
+    <circle cx="512" cy="512" r="392"/>
+    <circle cx="512" cy="512" r="369"/>
+    <circle cx="512" cy="512" r="346"/>
+    <circle cx="512" cy="512" r="323"/>
+    <circle cx="512" cy="512" r="300"/>
+    <circle cx="512" cy="512" r="277"/>
+    <circle cx="512" cy="512" r="254"/>
+  </g>
+  <circle cx="512" cy="512" r="212" fill="url(#label)"/>
+  <circle cx="512" cy="512" r="76" fill="#3d3d3d"/>
+  <circle cx="512" cy="512" r="21" fill="#0a0a0a" stroke="#777777" stroke-width="4"/>
+</svg>

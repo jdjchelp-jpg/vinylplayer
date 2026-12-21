@@ -68,8 +68,6 @@ export class VinylPlayer {
         this.youtubePlayer = null;
         this.isYouTube = false;
 
-        this.youtubeService = new YouTubeService();
-
         this.isPlaying = false;
         this.isDragging = false;
         this.volume = 100;
@@ -2046,11 +2044,6 @@ export class VinylPlayer {
         if (!url) return;
 
         try {
-            if (this.youtubeService.isYouTubeUrl(url)) {
-                await this.youtubeService.loadYouTubeUrl(url, this);
-                return;
-            }
-
             if (!url.startsWith('http')) {
                 throw new Error('Please enter a valid URL');
             }
