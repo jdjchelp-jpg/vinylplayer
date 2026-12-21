@@ -2095,18 +2095,34 @@ export class VinylPlayer {
             this.playlistManager.currentTrackIndex = this.playlistManager.playlist.length - 1;
         }
         this.renderQueue();
-        this.youtubePlayer = YouTubeService.createPlayer(this.elements.youtubeMount, videoId, (state) => {
+        const onState = (state) => {
             // YouTube IFrame states: 1 playing, 2 paused, 0 ended.
             if (state === 1) this.onYouTubePlay();
             if (state === 2 || state === 0) this.onYouTubePause();
-        }, (info) => {
+        };
+        const onInfo = (info) => {
             if (Number.isFinite(info.currentTime) && Number.isFinite(info.duration)) {
                 this.elements.currentTime.textContent = this.formatTime(info.currentTime);
                 this.elements.duration.textContent = this.formatTime(info.duration);
                 this.elements.duration.dataset.seconds = String(info.duration);
                 this.elements.progressBar.value = info.duration ? (info.currentTime / info.duration) * 100 : 0;
             }
-        }, playlistId);
+        };
+        // youtube-nocookie is tried first (fewer cookies); some browsers/
+        // adblockers refuse that host ("refused to connect") while allowing
+        // www.youtube.com — retry there once before giving up. Localhost
+        // itself does not block embeds.
+        let retriedOnMainHost = false;
+        const createWithHost = (host) => YouTubeService.createPlayer(this.elements.youtubeMount, videoId, onState, onInfo, playlistId, host, () => {
+            if (!retriedOnMainHost) {
+                retriedOnMainHost = true;
+                this.youtubePlayer?.destroy();
+                this.youtubePlayer = createWithHost('www.youtube.com');
+            } else {
+                this.showNotification('YouTube player was blocked (adblocker, browser privacy settings, or this video forbids embedding). Try disabling the blocker for this page, or open the video on YouTube.', 'error');
+            }
+        });
+        this.youtubePlayer = createWithHost('www.youtube-nocookie.com');
         this.updateYouTubeInfo(videoId, playlistId);
         this.showNotification(playlistId ? 'YouTube playlist loaded' : 'YouTube video loaded', 'success');
     }

@@ -25,20 +25,29 @@ export class YouTubeService {
         } catch { return null; }
     }
 
-    static createPlayer(mount, videoId, onStateChange, onInfo, playlistId = null) {
+    static createPlayer(mount, videoId, onStateChange, onInfo, playlistId = null, host = 'www.youtube-nocookie.com', onError = null) {
         mount.replaceChildren();
         const iframe = document.createElement('iframe');
         iframe.className = 'youtube-player-frame';
         const target = playlistId && !videoId ? 'videoseries' : encodeURIComponent(videoId);
         const playlist = playlistId ? `&list=${encodeURIComponent(playlistId)}` : '';
-        iframe.src = `https://www.youtube-nocookie.com/embed/${target}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&modestbranding=1${playlist}`;
+        const origin = encodeURIComponent(window.location.origin);
+        iframe.src = `https://${host}/embed/${target}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&modestbranding=1&origin=${origin}${playlist}`;
         iframe.title = 'YouTube video player';
         iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
         iframe.allowFullscreen = true;
         mount.appendChild(iframe);
 
+        // Blocked-embed detection: a refused/blocked iframe still fires
+        // 'load' (Chrome fires it for error pages) but the real player never
+        // answers the postMessage handshake. If no message arrives from the
+        // iframe window within 6s of load, report via onError so the caller
+        // can retry on the alternate host / warn the user.
+        let gotMessage = false;
+        let loadTimer = null;
         const handler = (event) => {
             if (event.source !== iframe.contentWindow || typeof event.data !== 'string') return;
+            gotMessage = true;
             try {
                 const message = JSON.parse(event.data);
                 if (message.event === 'onStateChange') onStateChange?.(message.info);
@@ -51,6 +60,7 @@ export class YouTubeService {
             send({ event: 'listening', id: 'vinyl-player' });
             send({ event: 'command', func: 'addEventListener', args: ['onStateChange'], id: 'vinyl-player' });
             send({ event: 'command', func: 'addEventListener', args: ['infoDelivery'], id: 'vinyl-player' });
+            loadTimer = setTimeout(() => { if (!gotMessage) onError?.(); }, 6000);
         });
         return {
             iframe,
@@ -58,6 +68,7 @@ export class YouTubeService {
                 send({ event: 'command', func, args, id: 'vinyl-player' });
             },
             destroy() {
+                if (loadTimer) clearTimeout(loadTimer);
                 window.removeEventListener('message', handler);
                 mount.replaceChildren();
             }
