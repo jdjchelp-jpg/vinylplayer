@@ -24,10 +24,13 @@ Then open **http://localhost:8080** in your browser, hit **Load**, and pick
 files, a whole album folder, or a direct URL.
 
 > `npm start` is the recommended way to run BP Vinyl: the built-in server
-> (`server.js`) sets the cross-origin-isolation headers FFmpeg-WASM needs and
-> provides the local `/api/*` FFmpeg endpoints (transcoding unplayable codecs,
-> video export). Other static servers (Python, PHP, `npx http-server`) will
-> play audio but silently lose those features.
+> (`server.js`) provides the local `/api/*` FFmpeg endpoints (transcoding
+> unplayable codecs, video export). Other static servers (Python, PHP,
+> `npx http-server`) will play audio but silently lose those features.
+> It deliberately does **not** send COOP/COEP isolation headers by default
+> (the bundled FFmpeg-WASM core is single-threaded) so embedded players such
+> as YouTube are not blocked — set `BP_COEP=1` only if you swap in a
+> multithreaded WASM core that needs `SharedArrayBuffer`.
 
 **Port already in use?** Run on a different port:
 `PORT=3000 npm start` (Windows PowerShell: `$env:PORT=3000; npm start`), then
@@ -142,6 +145,11 @@ your PATH it's found automatically; otherwise set
   (`Ctrl+C`) or use `PORT=3000 npm start`.
 - **Phone can't open the page** — same Wi-Fi? Firewall allowance done (see
   above)? Use the `192.168.x.x` address the server printed, not `localhost`.
+- **YouTube shows a black box / “refused to connect”** — restart the server
+  so the current `server.js` is running (COOP/COEP headers are now off by
+  default; don't set `BP_COEP=1`), and allow the page in any
+  adblocker/Shields. The player auto-retries: `youtube-nocookie.com` first,
+  then `www.youtube.com`. Some videos forbid embedding entirely.
 - **A file won't play** — the browser can't decode its codec (e.g. ALAC).
   Convert it, or install FFmpeg so the local server transcodes it for you.
 - **Video export does nothing** — FFmpeg isn't found; install it and set

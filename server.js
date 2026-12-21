@@ -1,9 +1,13 @@
 /**
- * Tiny dev server with Cross-Origin Opener/Embedder Policy headers so the
- * page is cross-origin isolated. That gives FFmpeg-wasm access to
- * SharedArrayBuffer (required by multithreaded cores and needed for best
- * performance). COEP uses `credentialless` so cross-origin subresources
- * (e.g. Google Fonts) keep loading without CORP headers.
+ * Tiny dev server for BP Vinyl (local files, local FFmpeg endpoints,
+ * LAN/phone access).
+ *
+ * COOP/COEP cross-origin-isolation headers are OFF by default: the bundled
+ * FFmpeg-WASM core is single-threaded (no SharedArrayBuffer needed), and
+ * COEP makes Chrome refuse/flag the YouTube embed frames ("refused to
+ * connect" / DevTools COEP issue) because YouTube's responses carry no
+ * COEP header. Set BP_COEP=1 (with a multithreaded WASM core) to send
+ * COOP same-origin + COEP credentialless + CORP same-origin instead.
  *
  * Drop-in replacement for `npx http-server . -p 8080 -c-1 -o`:
  *   npm run dev   ->  http://127.0.0.1:8080
@@ -15,6 +19,9 @@ const { exec } = require('child_process');
 
 const PORT = process.env.PORT || 8080;
 const ROOT = __dirname;
+// Cross-origin isolation headers (opt-in; see header comment). Off by
+// default so embedded frames such as the YouTube player are not blocked.
+const USE_COEP = process.env.BP_COEP === '1';
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -100,10 +107,15 @@ function sweepStaleTempJobs() {
 }
 
 const server = http.createServer((req, res) => {
-    // Cross-origin isolation for SharedArrayBuffer / FFmpeg-wasm.
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    // Cross-origin isolation headers — opt-in only (BP_COEP=1). The bundled
+    // FFmpeg-WASM core is single-threaded and needs no SharedArrayBuffer,
+    // while COEP causes Chrome to block/flag third-party embed frames
+    // (e.g. YouTube) whose responses carry no COEP header.
+    if (USE_COEP) {
+        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+        res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    }
     // Dev mode: never cache.
     res.setHeader('Cache-Control', 'no-cache');
 
@@ -365,7 +377,7 @@ sweepStaleTempJobs();
 
 server.listen(PORT, '0.0.0.0', () => {
     const url = `http://localhost:${PORT}`;
-    console.log(`Serving ${ROOT} at ${url} (cross-origin isolated)`);
+    console.log(`Serving ${ROOT} at ${url}${USE_COEP ? ' (cross-origin isolated)' : ' (BP_COEP off; set BP_COEP=1 for COOP/COEP isolation)'}`);
     console.log(`On your phone, use this PC's LAN address: http://${Object.values(require('os').networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address)[0] || 'localhost'}:${PORT}`);
     console.log('Hit CTRL-C to stop the server');
     const open = process.platform === 'win32' ? 'start ""' : process.platform === 'darwin' ? 'open' : 'xdg-open';
