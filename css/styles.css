@@ -247,7 +247,7 @@ input[type="file"] {
 .vinyl-record {
     width: 700px;
     height: 700px;
-    background-image: url('../images/newvinyl.png');
+    background-image: url('../images/xmasvinyl.png');
     background-size: cover;
     background-position: center;
     border-radius: 50%;
@@ -337,7 +337,7 @@ input[type="file"] {
 .tonearm {
     width: 100px;
     height: 600px;
-    background-image: url('../images/tonearm.png');
+    background-image: url('../images/newtonearm(ai).png');
     /* Replace with tonearm image URL */
     background-size: contain;
     background-repeat: no-repeat;
@@ -1437,7 +1437,7 @@ body .desc-container {
     aspect-ratio: 1;
     margin: 0 auto clamp(14px, 2.6vh, 28px);
     border-radius: 50%;
-    background: center / cover no-repeat url('../images/newvinyl.png');
+    background: center / cover no-repeat url('../images/xmasvinyl.png');
     box-shadow: 0 0 0 1px rgba(255,255,255,.35);
     animation: none;
 }

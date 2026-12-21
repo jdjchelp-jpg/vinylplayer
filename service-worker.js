@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinyl-player-v39';
+const CACHE_NAME = 'vinyl-player-v40';
 const ASSETS = [
     './',
     './index.html',
@@ -13,11 +13,11 @@ const ASSETS = [
     './js/mp4box.all.min.js',
     './js/jsmediatags.js',
     './manifest.json',
-    './favicon.png',
+    './images/newfavicon.png',
     './images/favicon.svg',
-    './images/newvinyl.png',
-    './images/vinyl-cover.png',
-    './images/tonearm.png'
+    './images/xmasvinyl.png',
+    './images/newvinyl-cover.png',
+    './images/newtonearm(ai).png'
 ];
 
 self.addEventListener('install', (event) => {

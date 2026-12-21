@@ -1125,7 +1125,7 @@ export class VinylPlayer {
         const bg = this.elements.vinylCover?.style?.backgroundImage || '';
         const match = bg.match(/url\(["']?([^"')]+)["']?\)/);
         const url = match ? match[1] : '';
-        if (url && !url.includes('vinyl.png')) { // matches both vinyl.png and newvinyl.png placeholders
+        if (url && !url.includes('vinyl.png')) { // matches vinyl.png / newvinyl.png / xmasvinyl.png placeholders
             m.artwork.style.backgroundImage = `url("${url}")`;
             m.artwork.classList.add('has-art');
         } else {
@@ -2750,8 +2750,8 @@ export class VinylPlayer {
         // Use the grooved vinyl artwork for tracks without embedded cover art,
         // unless the album folder shipped a cover image (cover.jpg etc.) —
         // that sidecar is applied here; embedded art below still wins.
-        this.elements.vinylCover.style.backgroundImage = "url('images/newvinyl.png')";
-        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = "url('images/newvinyl.png')";
+        this.elements.vinylCover.style.backgroundImage = "url('images/xmasvinyl.png')";
+        if (this.elements.lyricsVinyl) this.elements.lyricsVinyl.style.backgroundImage = "url('images/xmasvinyl.png')";
         this.elements.vinylCover.classList.remove('has-track-cover');
         this._applyFolderCover(track);
 
@@ -3283,7 +3283,7 @@ export class VinylPlayer {
         const title = metadata?.title || this.elements.textTitle.textContent || 'Unknown Title';
         const artist = metadata?.author || metadata?.artist || this.elements.textAuthor.textContent || 'Unknown Artist';
 
-        let cover = 'images/vinyl-cover.png';
+        let cover = 'images/newvinyl-cover.png';
         if (metadata?.cover) {
             // Media Session artwork URLs have a strict length limit; a
             // multi-MB data: URL is rejected ("src exceeds maximum URL
@@ -3292,7 +3292,7 @@ export class VinylPlayer {
             const src = String(metadata.cover);
             if (src.length > 4096 && src.startsWith('data:')) {
                 // metadata.thumbUrl carries the downscaled blob URL when available
-                cover = metadata.thumbUrl && metadata.thumbUrl.length <= 4096 ? metadata.thumbUrl : 'images/vinyl-cover.png';
+                cover = metadata.thumbUrl && metadata.thumbUrl.length <= 4096 ? metadata.thumbUrl : 'images/newvinyl-cover.png';
             } else {
                 cover = src;
             }
@@ -4526,7 +4526,7 @@ export class VinylPlayer {
             const binary = atob(base64);
             return new Uint8Array([...binary].map((char) => char.charCodeAt(0)));
         }
-        const response = await fetch(new URL('images/newvinyl.png', document.baseURI));
+        const response = await fetch(new URL('images/xmasvinyl.png', document.baseURI));
         return new Uint8Array(await response.arrayBuffer());
     }
 
