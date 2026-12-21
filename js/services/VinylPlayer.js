@@ -2700,6 +2700,7 @@ export class VinylPlayer {
         if (this.elements.vinylCover) {
             this.elements.vinylCover.classList.add('playing');
         }
+        this.elements.vinylRecord?.classList.add('playing');
         this.elements.lyricsVinyl?.classList.add('playing');
         this.elements.lyricsPlayBtn?.classList.add('is-playing');
         this.elements.chaptersPlayBtn?.classList.add('is-playing');
@@ -2710,6 +2711,7 @@ export class VinylPlayer {
         if (this.elements.vinylCover) {
             this.elements.vinylCover.classList.remove('playing');
         }
+        this.elements.vinylRecord?.classList.remove('playing');
         this.elements.lyricsVinyl?.classList.remove('playing');
         this.elements.lyricsPlayBtn?.classList.remove('is-playing');
         this.elements.chaptersPlayBtn?.classList.remove('is-playing');

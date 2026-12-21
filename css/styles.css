@@ -257,6 +257,15 @@ input[type="file"] {
     -webkit-user-drag: none;
     overflow: hidden;
     /* Ensure image stays circular */
+    /* The record artwork itself spins while playing (e.g. the seasonal
+       tree-shaped vinyl); .vinyl-cover artwork spins in sync with it. */
+    animation: spin 8s linear infinite;
+    animation-play-state: paused;
+    will-change: transform;
+}
+
+.vinyl-record.playing {
+    animation-play-state: running;
 }
 
 .text-title,
@@ -280,8 +289,9 @@ input[type="file"] {
     background-color: transparent;
     box-sizing: border-box;
     position: absolute;
-    animation: rotate 8s linear infinite;
-    animation-play-state: paused;
+    /* No own animation: spinning is handled by the parent .vinyl-record so
+       the cover art and the record artwork rotate together as one piece. */
+    animation: none;
     -webkit-user-drag: none;
     will-change: transform;
 }
@@ -1439,7 +1449,14 @@ body .desc-container {
     border-radius: 50%;
     background: center / cover no-repeat url('../images/xmasvinyl.png');
     box-shadow: 0 0 0 1px rgba(255,255,255,.35);
-    animation: none;
+    /* Spin in sync with the main record while playing. */
+    animation: spin 8s linear infinite;
+    animation-play-state: paused;
+    will-change: transform;
+}
+
+.lyrics-vinyl.playing {
+    animation-play-state: running;
 }
 
 .lyrics-vinyl::before { content: none; }
