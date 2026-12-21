@@ -1,9 +1,13 @@
 /**
- * Tiny dev server with Cross-Origin Opener/Embedder Policy headers so the
- * page is cross-origin isolated. That gives FFmpeg-wasm access to
- * SharedArrayBuffer (required by multithreaded cores and needed for best
- * performance). COEP uses `credentialless` so cross-origin subresources
- * (e.g. Google Fonts) keep loading without CORP headers.
+ * Tiny dev server for BP Vinyl (local files, local FFmpeg endpoints,
+ * LAN/phone access).
+ *
+ * COOP/COEP cross-origin-isolation headers are OFF by default: the bundled
+ * FFmpeg-WASM core is single-threaded (no SharedArrayBuffer needed), and
+ * COEP makes Chrome refuse/flag the YouTube embed frames ("refused to
+ * connect" / DevTools COEP issue) because YouTube's responses carry no
+ * COEP header. Set BP_COEP=1 (with a multithreaded WASM core) to send
+ * COOP same-origin + COEP credentialless + CORP same-origin instead.
  *
  * Drop-in replacement for `npx http-server . -p 8080 -c-1 -o`:
  *   npm run dev   ->  http://127.0.0.1:8080
@@ -15,6 +19,9 @@ const { exec } = require('child_process');
 
 const PORT = process.env.PORT || 8080;
 const ROOT = __dirname;
+// Cross-origin isolation headers (opt-in; see header comment). Off by
+// default so embedded frames such as the YouTube player are not blocked.
+const USE_COEP = process.env.BP_COEP === '1';
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -82,11 +89,33 @@ function cleanupRenderJob(jobId) {
     fs.rm(job.dir, { recursive: true, force: true }, () => { });
 }
 
+// Sweep temp job dirs abandoned by a crashed/stopped previous server run.
+// Only entries older than an hour are removed, so a concurrently running
+// second instance is never disturbed.
+function sweepStaleTempJobs() {
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    fs.readdir(os.tmpdir(), (err, entries) => {
+        if (err) return;
+        for (const name of entries) {
+            if (!name.startsWith('vinyl-render-') && !name.startsWith('vinyl-transcode-')) continue;
+            const full = path.join(os.tmpdir(), name);
+            fs.stat(full, (statErr, stat) => {
+                if (!statErr && stat.mtimeMs < cutoff) fs.rm(full, { recursive: true, force: true }, () => { });
+            });
+        }
+    });
+}
+
 const server = http.createServer((req, res) => {
-    // Cross-origin isolation for SharedArrayBuffer / FFmpeg-wasm.
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    // Cross-origin isolation headers — opt-in only (BP_COEP=1). The bundled
+    // FFmpeg-WASM core is single-threaded and needs no SharedArrayBuffer,
+    // while COEP causes Chrome to block/flag third-party embed frames
+    // (e.g. YouTube) whose responses carry no COEP header.
+    if (USE_COEP) {
+        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+        res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    }
     // Dev mode: never cache.
     res.setHeader('Cache-Control', 'no-cache');
 
@@ -144,7 +173,7 @@ const server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             send(res, 200, JSON.stringify({ ok: true, count: job.files.length }));
         });
-        ws.on('error', () => { try { res.destroy(); } catch { } });
+        ws.on('error', () => { cleanupRenderJob(jobId); try { res.destroy(); } catch { } });
         return;
     }
 
@@ -200,7 +229,7 @@ const server = http.createServer((req, res) => {
                 }
             });
         });
-        ws.on('error', () => { try { res.destroy(); } catch { } });
+        ws.on('error', () => { fs.rm(dir, { recursive: true, force: true }, () => { }); try { res.destroy(); } catch { } });
         return;
     }
 
@@ -211,7 +240,13 @@ const server = http.createServer((req, res) => {
         const job = renderJobs.get(jobId);
         if (!job) return send(res, 400, 'Unknown render job.');
         const chunks = [];
-        req.on('data', chunk => chunks.push(chunk));
+        let received = 0;
+        const MAX_BATCH_BYTES = 150 * 1024 * 1024; // ~150 frames/batch, bounded
+        req.on('data', chunk => {
+            received += chunk.length;
+            if (received > MAX_BATCH_BYTES) { req.destroy(); return; }
+            chunks.push(chunk);
+        });
         req.on('end', () => {
             try {
                 let buf = Buffer.concat(chunks);
@@ -338,9 +373,11 @@ const server = http.createServer((req, res) => {
     });
 });
 
+sweepStaleTempJobs();
+
 server.listen(PORT, '0.0.0.0', () => {
     const url = `http://localhost:${PORT}`;
-    console.log(`Serving ${ROOT} at ${url} (cross-origin isolated)`);
+    console.log(`Serving ${ROOT} at ${url}${USE_COEP ? ' (cross-origin isolated)' : ' (BP_COEP off; set BP_COEP=1 for COOP/COEP isolation)'}`);
     console.log(`On your phone, use this PC's LAN address: http://${Object.values(require('os').networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address)[0] || 'localhost'}:${PORT}`);
     console.log('Hit CTRL-C to stop the server');
     const open = process.platform === 'win32' ? 'start ""' : process.platform === 'darwin' ? 'open' : 'xdg-open';

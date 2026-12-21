@@ -3,3 +3,11 @@ src-tauri/gen/
 dist/
 node_modules/
 *.log
+*.tmp
+.dev-shots/
+apps/
+.env*
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/

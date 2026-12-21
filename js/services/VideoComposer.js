@@ -3,7 +3,7 @@
  *
  * ONE renderer is used by the live preview AND every export path (WebCodecs
  * turbo, MediaRecorder streaming, FFmpeg-wasm), so what you preview is exactly
- * what you export. It reuses the existing vinyl.png / tonearm.png artwork.
+ * what you export. It reuses the existing xmasvinyl.png / newtonearm(ai).png artwork.
  *
  * state (per frame): { title, artist, artworkImg, chapters, currentTime, totalTime }
  *   - chapters: [{ title, artist, start, end, artwork? }] with start/end in
@@ -30,10 +30,10 @@ export class VideoComposer {
 
     async ensureAssets() {
         if (!this.vinyl) {
-            this.vinyl = await loadImage(new URL('../images/vinyl.png', document.baseURI).href);
+            this.vinyl = await loadImage(new URL('../images/xmasvinyl.png', document.baseURI).href);
         }
         if (!this.tonearm) {
-            this.tonearm = await loadImage(new URL('../images/tonearm.png', document.baseURI).href);
+            this.tonearm = await loadImage(new URL('../images/newtonearm(ai).png', document.baseURI).href);
         }
     }
 

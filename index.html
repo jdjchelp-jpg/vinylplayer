@@ -11,11 +11,10 @@
         content="vinyl player audio, web audio player, online vinyl player, MP3 player online, FLAC audio player, M4B audiobook player, retro audio player, vinyl-style player, local audio playback, web-based music player">
 
     <!-- Favicon -->
-    <link rel="icon" type="image/svg+xml" href="images/favicon.svg">
-    <link rel="icon" type="image/png" href="images/favicon.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="images/favicon.png">
-    <link rel="mask-icon" href="images/safari-pinned-tab.svg" color="#000000">
-    <link rel="shortcut icon" href="images/favicon.png">
+    <link rel="icon" type="image/svg+xml" href="images/newfavicon.svg">
+    <link rel="icon" type="image/png" href="images/newfavicon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="images/newfavicon.png">
+    <link rel="shortcut icon" href="images/newfavicon.png">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#000000">
 
@@ -23,39 +22,30 @@
     <title>Vinyl Player</title>
     <meta name="description"
         content="Spin your music seamlessly with our web-based vinyl player app. Play local MP3/FLAC/M4B files and direct audio URLs. Enjoy retro vibes with modern streaming—no downloads needed! ">
-    <meta name="robots" content="follow, index, max-snippet:-1, max-video-preview:-1, max-image-preview:large">
-    <link rel="canonical" href="https://bluepeakvinylplayer.vercel.app/">
     <meta property="og:locale" content="en_US">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Vinyl Player">
     <meta property="og:description"        content="Spin your music seamlessly with our web-based vinyl player app. Play local MP3/FLAC/M4B files and direct audio URLs. Enjoy retro vibes with modern streaming—no downloads needed! ">
-    <meta property="og:url" content="https://bluepeakvinylplayer.vercel.app/">
     <meta property="og:site_name" content="Vinyl Player">
-    <meta property="og:updated_time" content="2025-03-10T17:28:17+10:00">
     <meta property="og:image" content="images/screenshot-extra-3.png">
-    <meta property="og:image:secure_url" content="images/screenshot-extra-3.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
+    <meta property="og:image:width" content="1919">
+    <meta property="og:image:height" content="918">
     <meta property="og:image:alt" content="Vinyl Player Screenshot">
-    <meta property="og:image:type" content="image/jpeg">
-    <meta property="article:published_time" content="2025-03-10T14:30:20+10:00">
-    <meta property="article:modified_time" content="2025-03-10T17:28:17+10:00">
+    <meta property="og:image:type" content="image/png">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Vinyl Player">
     <meta name="twitter:description"        content="Spin your music seamlessly with our web-based vinyl player app. Play local MP3/FLAC/M4B files and direct audio URLs. Enjoy retro vibes with modern streaming—no downloads needed! ">
-    <meta name="twitter:image" content="https://vinylplayer.site/preview/OpenGraph.jpg">
-    <meta name="twitter:label1" content="Written by">
-    <meta name="twitter:data1" content="plughead">
+    <meta name="twitter:image" content="images/screenshot-extra-3.png">
     <meta name="twitter:label2" content="Time to read">
     <meta name="twitter:data2" content="5 minutes">
     <!-- /Search Engine Optimisation-->
-    <link rel="stylesheet" href="css/styles.css?v=20261115b">
+    <link rel="stylesheet" href="css/styles.css?v=20261115f">
     <script src="js/jsmediatags.js"></script>
 </head>
 
 <body draggable="false">
     <nav class="glass-nav" id="glassNav" aria-label="Player navigation">
-        <button class="glass-nav-item active" id="navPlayerBtn" type="button">Player</button>
+        <button class="glass-nav-item active" id="navPlayerBtn" type="button" title="Song information">Player</button>
         <button class="glass-nav-item" id="navQueueBtn" type="button">Playlist</button>
         <button class="glass-nav-item" id="navSettingsBtn" type="button">Settings</button>
         <button class="glass-nav-item" id="navLyricsBtn" type="button">Lyrics</button>
@@ -304,12 +294,166 @@
         </div>
 
         <footer class="queue-footer">
-            <span class="queue-footer-hint">Drag tracks to change their order.</span>
+            <span class="queue-footer-hint">Drag to reorder · ⤓ play next · ⇤ top · ⇥ end.</span>
             <button class="queue-add-btn" id="queueAddBtn" type="button">
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
                 Add tracks
             </button>
         </footer>
+    </div>
+
+    <!-- Mobile app shell (phone widths only via CSS): library-first PWA look.
+         Desktop keeps the vinyl view above untouched. -->
+    <header class="mobile-topbar" id="mobileTopbar">
+        <button class="mobile-topbar-icon" id="mobileAppBtn" type="button" aria-label="BluePeak Vinyl Player">
+            <img src="images/newfavicon.png" alt="" width="32" height="32">
+        </button>
+        <div class="mobile-topbar-actions">
+            <button class="mobile-topbar-btn" id="mobileLyricsBtn" type="button" aria-label="Lyrics">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M10 8H6a4 4 0 0 0-4 4v2a2 2 0 1 0 4 0v-2a2 2 0 0 0-2-2h6zM21 8h-4a4 4 0 0 0-4 4v2a2 2 0 1 0 4 0v-2a2 2 0 0 0-2-2h6z" transform="rotate(180 12 12)"/></svg>
+            </button>
+            <button class="mobile-topbar-btn" id="mobileChaptersBtn" type="button" aria-label="Chapters">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h11M4 12h14M4 18h11"/><circle cx="20" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button class="mobile-topbar-btn" id="mobileMoreBtn" type="button" aria-label="More options" aria-haspopup="menu">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+            </button>
+        </div>
+    </header>
+
+    <main class="mobile-shell" id="mobileShell" hidden>
+        <section class="mobile-view is-active" id="mobileLibraryView">
+            <div class="mobile-library-head">
+                <h1 class="mobile-library-title">Library</h1>
+                <button class="mobile-import-btn" id="mobileImportBtn" type="button">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Import
+                </button>
+            </div>
+            <p class="mobile-library-empty" id="mobileLibraryEmpty">No music yet — import files or a folder to get started.</p>
+            <div class="mobile-library-section" id="mobileAlbumsSection" hidden>
+                <h2 class="mobile-section-title">Albums</h2>
+                <div class="mobile-albums-grid" id="mobileAlbumsGrid"></div>
+            </div>
+            <div class="mobile-library-section" id="mobileAudiobooksSection" hidden>
+                <h2 class="mobile-section-title">Audiobooks</h2>
+                <div class="mobile-audiobooks-list" id="mobileAudiobooksList"></div>
+            </div>
+            <div class="mobile-library-section" id="mobileSongsSection" hidden>
+                <h2 class="mobile-section-title">Songs</h2>
+                <div class="mobile-songs-list" id="mobileSongsList"></div>
+            </div>
+        </section>
+
+        <section class="mobile-view" id="mobilePlayerView" hidden>
+            <div class="mobile-back-row">
+                <button class="mobile-back-btn" id="mobileBackBtn" type="button" aria-label="Back to library">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                    Library
+                </button>
+            </div>
+            <div class="mobile-artwork-wrap">
+                <div class="mobile-artwork" id="mobileArtwork">
+                    <span class="mobile-artwork-note" aria-hidden="true">♪</span>
+                </div>
+            </div>
+            <h1 class="mobile-track-title" id="mobileTrackTitle" title="Song information">No Song Playing</h1>
+            <p class="mobile-track-artist" id="mobileTrackArtist"></p>
+            <span class="mobile-format-badge" id="mobileFormatBadge" hidden></span>
+
+            <div class="mobile-progress-row">
+                <span id="mobileCurrentTime">0:00</span>
+                <input type="range" id="mobileProgress" min="0" max="100" value="0" aria-label="Seek">
+                <span id="mobileDuration">0:00</span>
+            </div>
+            <p class="mobile-chapter-line" id="mobileChapterLine" hidden></p>
+
+            <div class="mobile-transport">
+                <button class="mobile-transport-btn" id="mobilePrevBtn" type="button" aria-label="Previous track">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                </button>
+                <button class="mobile-transport-btn mobile-skip30" id="mobileBack30Btn" type="button" aria-label="Back 30 seconds" title="Back 30 seconds">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    <span class="mobile-skip30-label">30</span>
+                </button>
+                <button class="mobile-play-btn" id="mobilePlayBtn" type="button" aria-label="Play or pause">
+                    <svg class="mobile-icon-play" viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    <svg class="mobile-icon-pause" viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                </button>
+                <button class="mobile-transport-btn mobile-skip30" id="mobileFwd30Btn" type="button" aria-label="Forward 30 seconds" title="Forward 30 seconds">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                    <span class="mobile-skip30-label">30</span>
+                </button>
+                <button class="mobile-transport-btn" id="mobileNextBtn" type="button" aria-label="Next track">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zm10-12h2v12h-2z"/></svg>
+                </button>
+            </div>
+
+            <div class="mobile-secondary-row">
+                <button class="mobile-pill-btn mobile-speed-btn" id="mobileSpeedBtn" type="button" aria-label="Playback speed">1.0x</button>
+                <button class="mobile-pill-btn mobile-sleep-btn" id="mobileSleepBtn" type="button" aria-label="Sleep timer" title="Sleep timer: off">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                    <span class="mobile-sleep-label"></span>
+                </button>
+                <button class="mobile-pill-btn mobile-repeat-btn" id="mobileRepeatBtn" type="button" aria-label="Repeat">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                    <span class="mobile-repeat-badge" aria-hidden="true">1</span>
+                </button>
+                <button class="mobile-pill-btn mobile-bookmark-btn" id="mobileBookmarkBtn" type="button" aria-label="Add bookmark" title="Add bookmark">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <div class="mobile-more-sheet" id="mobileMoreSheet" hidden role="dialog" aria-label="More options">
+        <div class="mobile-more-panel">
+            <div class="mobile-more-grab" aria-hidden="true"></div>
+            <h2 class="mobile-more-title">More</h2>
+
+            <h3 class="mobile-more-heading">Bookmarks</h3>
+            <button class="mobile-more-action" id="mobileAddBookmarkBtn" type="button">Add bookmark at current position</button>
+            <div class="mobile-bookmarks-list" id="mobileBookmarksList"></div>
+
+            <h3 class="mobile-more-heading">Playback</h3>
+            <label class="mobile-more-row">
+                <span>Repeat this song</span>
+                <input type="checkbox" id="mobileRepeatOneToggle">
+            </label>
+            <label class="mobile-more-row">
+                <span>Shuffle</span>
+                <input type="checkbox" id="mobileShuffleToggle">
+            </label>
+            <div class="mobile-more-row">
+                <span>Speed</span>
+                <button class="mobile-more-value" id="mobileSpeedValueBtn" type="button">1.0x</button>
+            </div>
+            <div class="mobile-more-row">
+                <span>Sleep timer</span>
+                <button class="mobile-more-value" id="mobileSleepValueBtn" type="button">Off</button>
+            </div>
+
+            <h3 class="mobile-more-heading">Display</h3>
+            <div class="mobile-more-row">
+                <span>Chapter label</span>
+                <span class="mobile-segmented" role="group" aria-label="Chapter label style">
+                    <button class="mobile-segmented-btn is-active" id="mobileChapterLabelNameBtn" type="button">Name</button>
+                    <button class="mobile-segmented-btn" id="mobileChapterLabelCountBtn" type="button">Count</button>
+                </span>
+            </div>
+            <div class="mobile-more-row">
+                <span>Cover shape</span>
+                <span class="mobile-segmented" role="group" aria-label="Cover shape">
+                    <button class="mobile-segmented-btn is-active" id="mobileCoverCircleBtn" type="button">Circle</button>
+                    <button class="mobile-segmented-btn" id="mobileCoverSquareBtn" type="button">Square</button>
+                </span>
+            </div>
+
+            <h3 class="mobile-more-heading">Queue</h3>
+            <div class="mobile-more-queue" id="mobileMoreQueue"></div>
+
+            <button class="mobile-more-close" id="mobileMoreCloseBtn" type="button">Done</button>
+        </div>
     </div>
 
     <div class="loading-overlay" style="display: none;">
@@ -460,6 +604,10 @@
                         </button>
                     </div>
                     <div class="lyrics-volume-row">
+                        <button class="lyrics-pill-btn lyrics-sleep-btn" type="button" aria-label="Sleep timer" title="Sleep timer: off">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                            <span class="sleep-label"></span>
+                        </button>
                         <button id="lyricsVolumeBtn" class="lyrics-volume-btn" type="button" aria-label="Mute">
                             <svg class="icon-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>
                             <svg class="icon-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>
@@ -951,6 +1099,16 @@
                 </div>
                 <div class="ffmpeg-status" id="ffmpegStatus">Loading FFmpeg...</div>
             </div>
+        </div>
+    </div>
+
+    <!-- Song information panel (now-playing title click) -->
+    <div class="song-info-modal" id="songInfoModal" hidden role="dialog" aria-label="Song information">
+        <div class="song-info-panel">
+            <img class="song-info-art" id="songInfoArt" alt="">
+            <h2 class="song-info-title">Song information</h2>
+            <dl class="song-info-rows" id="songInfoRows"></dl>
+            <button class="song-info-close" id="songInfoCloseBtn" type="button">Close</button>
         </div>
     </div>
 
