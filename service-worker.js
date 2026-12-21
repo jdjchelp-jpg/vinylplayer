@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinyl-player-v41';
+const CACHE_NAME = 'vinyl-player-v42';
 const ASSETS = [
     './',
     './index.html',

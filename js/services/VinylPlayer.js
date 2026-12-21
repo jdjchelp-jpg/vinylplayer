@@ -1108,8 +1108,13 @@ export class VinylPlayer {
         const sourceName = String(track.file?.name || track.title || track.source || '');
         const extMatch = sourceName.match(/\.([a-z0-9]{2,5})(?:[?#]|$)/i);
         if (m.badge) {
-            m.badge.textContent = extMatch ? extMatch[1].toUpperCase() : '';
-            m.badge.hidden = !extMatch;
+            if (track.isYouTube) {
+                m.badge.textContent = 'YouTube';
+                m.badge.hidden = false;
+            } else {
+                m.badge.textContent = extMatch ? extMatch[1].toUpperCase() : '';
+                m.badge.hidden = !extMatch;
+            }
         }
         this._syncMobileArtworkFromVinyl();
         this._syncMobileChapterLine();
@@ -2101,6 +2106,11 @@ export class VinylPlayer {
             if (state === 2 || state === 0) this.onYouTubePause();
         };
         const onInfo = (info) => {
+            // Live metadata from the player itself (also fires when a
+            // playlist advances to the next video inside the player).
+            if (info?.videoData) {
+                this._applyYouTubeMeta(info.videoData.video_id || videoId, info.videoData.title, info.videoData.author);
+            }
             if (Number.isFinite(info.currentTime) && Number.isFinite(info.duration)) {
                 this.elements.currentTime.textContent = this.formatTime(info.currentTime);
                 this.elements.duration.textContent = this.formatTime(info.duration);
@@ -2147,6 +2157,38 @@ export class VinylPlayer {
         }
     }
 
+    // Apply real YouTube title/author (from oEmbed or player videoData) to
+    // the track + every now-playing surface. No-ops when nothing changed,
+    // so the frequent infoDelivery ticks stay cheap.
+    _applyYouTubeMeta(videoId, title, author) {
+        title = String(title || '').trim();
+        author = String(author || '').trim();
+        if (!title && !author) return;
+        const track = (videoId ? this.playlistManager.playlist.find(t => t.youtubeVideoId === videoId) : null)
+            || this.playlistManager.getCurrentTrack();
+        if (!track) return;
+        const changed = (title && track.title !== title) || (author && track.artist !== author);
+        if (title) track.title = title;
+        if (author) { track.artist = author; track.author = author; }
+        if (!changed) return;
+        track.songInfo = { ...(track.songInfo || {}), ...(title ? { title } : {}), ...(author ? { artist: author } : {}) };
+        if (this.playlistManager.getCurrentTrack() === track) {
+            if (title) this.elements.textTitle.textContent = title;
+            if (author) this.elements.textAuthor.textContent = author;
+            const shownTitle = this.elements.textTitle.textContent;
+            const shownAuthor = this.elements.textAuthor.textContent;
+            if (this.elements.navPlayerBtn) this.elements.navPlayerBtn.textContent = shownTitle;
+            if (this.elements.lyricsTrackTitle) this.elements.lyricsTrackTitle.textContent = shownTitle;
+            if (this.elements.lyricsTrackArtist) this.elements.lyricsTrackArtist.textContent = shownAuthor;
+            if (this.elements.chaptersTrackTitle) this.elements.chaptersTrackTitle.textContent = shownTitle;
+            if (this.elements.chaptersTrackArtist) this.elements.chaptersTrackArtist.textContent = shownAuthor;
+            this.updateDesc(shownAuthor, shownTitle);
+            this.updateSongCapsule(shownTitle);
+            this._syncMobileTrack(track);
+        }
+        this.renderQueue();
+    }
+
     updateYouTubeInfo(videoId, playlistId = null) {
         const title = playlistId ? `YouTube playlist (${playlistId})` : `YouTube video (${videoId})`;
         this.elements.textTitle.textContent = title;
@@ -2155,6 +2197,14 @@ export class VinylPlayer {
         if (videoId) {
             this.elements.vinylCover.style.backgroundImage = `url('https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg')`;
             this.elements.vinylCover.classList.add('has-track-cover');
+            // Real title/author via YouTube's public oEmbed endpoint (no API
+            // key; CORS-enabled for browser origins). Fire-and-forget: the
+            // placeholder above is replaced as soon as it answers, and the
+            // player's own videoData updates cover playlist advances.
+            fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`)
+                .then(r => (r.ok ? r.json() : null))
+                .then(d => { if (d?.title) this._applyYouTubeMeta(videoId, d.title, d.author_name); })
+                .catch(() => { /* offline/blocked: placeholder stays */ });
         }
         this.updateSongCapsule(title);
         this.updateDesc('YouTube', title);
