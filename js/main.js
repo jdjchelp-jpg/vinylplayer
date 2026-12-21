@@ -1,20 +1,5 @@
 import { VinylPlayer } from './services/VinylPlayer.js';
 
-const sendAnalytics = (data = '') => {
-    if (window.location.protocol === 'file:') return;
-    fetch(`backend/analytics.php?data=${encodeURIComponent(data)}`)
-        .then(response => response.text())
-        .then(data => {
-            //console.log('Analytics sent:', data);
-        })
-        .catch(error => {
-            console.error('Analytics error:', error);
-        });
-};
-
-// Отправляем базовую аналитику при загрузке
-// sendAnalytics(); // Disabled for production deployment
-
 // Инициализируем плеер
 document.addEventListener("DOMContentLoaded", () => { window.__player = new VinylPlayer(); });
 

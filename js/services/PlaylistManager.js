@@ -84,6 +84,38 @@ export class PlaylistManager {
         return null;
     }
 
+    // Move the track at `from` to position `to`, keeping currentTrackIndex
+    // pointing at the same track. Returns true when the playlist changed.
+    move(from, to) {
+        if (from < 0 || from >= this.playlist.length || to < 0 || to >= this.playlist.length || from === to) return false;
+        const [track] = this.playlist.splice(from, 1);
+        this.playlist.splice(to, 0, track);
+        if (this.currentTrackIndex === from) {
+            this.currentTrackIndex = to;
+        } else if (from < this.currentTrackIndex && to >= this.currentTrackIndex) {
+            this.currentTrackIndex--;
+        } else if (from > this.currentTrackIndex && to <= this.currentTrackIndex) {
+            this.currentTrackIndex++;
+        }
+        return true;
+    }
+
+    moveToTop(index) {
+        return this.move(index, 0);
+    }
+
+    moveToEnd(index) {
+        return this.move(index, this.playlist.length - 1);
+    }
+
+    // Queue the track at `index` to play right after the current track.
+    playNextAt(index) {
+        if (index <= this.currentTrackIndex || index >= this.playlist.length) return false;
+        const [track] = this.playlist.splice(index, 1);
+        this.playlist.splice(this.currentTrackIndex + 1, 0, track);
+        return true;
+    }
+
     // Returns { wasPlaying: bool, nextIndex: int } so caller can decide what to play.
     removeAt(index) {
         if (index < 0 || index >= this.playlist.length) return null;

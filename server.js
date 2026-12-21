@@ -82,6 +82,23 @@ function cleanupRenderJob(jobId) {
     fs.rm(job.dir, { recursive: true, force: true }, () => { });
 }
 
+// Sweep temp job dirs abandoned by a crashed/stopped previous server run.
+// Only entries older than an hour are removed, so a concurrently running
+// second instance is never disturbed.
+function sweepStaleTempJobs() {
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    fs.readdir(os.tmpdir(), (err, entries) => {
+        if (err) return;
+        for (const name of entries) {
+            if (!name.startsWith('vinyl-render-') && !name.startsWith('vinyl-transcode-')) continue;
+            const full = path.join(os.tmpdir(), name);
+            fs.stat(full, (statErr, stat) => {
+                if (!statErr && stat.mtimeMs < cutoff) fs.rm(full, { recursive: true, force: true }, () => { });
+            });
+        }
+    });
+}
+
 const server = http.createServer((req, res) => {
     // Cross-origin isolation for SharedArrayBuffer / FFmpeg-wasm.
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
@@ -144,7 +161,7 @@ const server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             send(res, 200, JSON.stringify({ ok: true, count: job.files.length }));
         });
-        ws.on('error', () => { try { res.destroy(); } catch { } });
+        ws.on('error', () => { cleanupRenderJob(jobId); try { res.destroy(); } catch { } });
         return;
     }
 
@@ -200,7 +217,7 @@ const server = http.createServer((req, res) => {
                 }
             });
         });
-        ws.on('error', () => { try { res.destroy(); } catch { } });
+        ws.on('error', () => { fs.rm(dir, { recursive: true, force: true }, () => { }); try { res.destroy(); } catch { } });
         return;
     }
 
@@ -211,7 +228,13 @@ const server = http.createServer((req, res) => {
         const job = renderJobs.get(jobId);
         if (!job) return send(res, 400, 'Unknown render job.');
         const chunks = [];
-        req.on('data', chunk => chunks.push(chunk));
+        let received = 0;
+        const MAX_BATCH_BYTES = 150 * 1024 * 1024; // ~150 frames/batch, bounded
+        req.on('data', chunk => {
+            received += chunk.length;
+            if (received > MAX_BATCH_BYTES) { req.destroy(); return; }
+            chunks.push(chunk);
+        });
         req.on('end', () => {
             try {
                 let buf = Buffer.concat(chunks);
@@ -337,6 +360,8 @@ const server = http.createServer((req, res) => {
         stream.pipe(res);
     });
 });
+
+sweepStaleTempJobs();
 
 server.listen(PORT, '0.0.0.0', () => {
     const url = `http://localhost:${PORT}`;

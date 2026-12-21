@@ -2792,6 +2792,62 @@ body .desc-container {
     background: rgba(239, 68, 68, 0.12);
 }
 
+.queue-item-actions {
+    display: flex; gap: 2px; flex-shrink: 0;
+    opacity: .55; transition: opacity 0.15s;
+}
+.queue-item:hover .queue-item-actions { opacity: 1; }
+.queue-action-btn {
+    background: none; border: none; color: var(--clr-text-muted);
+    cursor: pointer; padding: 6px; border-radius: 8px;
+    font-size: 15px; line-height: 1; display: grid; place-items: center;
+    width: 30px; height: 32px; box-sizing: border-box;
+}
+.queue-action-btn:hover { color: var(--clr-accent); background: rgba(66, 153, 225, 0.12); }
+
+.queue-item.is-up-next .queue-item-num { color: var(--clr-accent); font-weight: 700; }
+.queue-up-next-badge {
+    flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    text-transform: uppercase; color: #0d1b2a; background: var(--clr-accent);
+    padding: 2px 7px; border-radius: 999px;
+}
+
+/* Song information panel */
+.song-info-modal {
+    position: fixed; inset: 0; z-index: 1300;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(5, 10, 18, 0.62);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    padding: 16px;
+}
+.song-info-modal[hidden] { display: none; }
+.song-info-panel {
+    width: min(420px, 100%); max-height: 86dvh; overflow-y: auto;
+    background: #16233a; border: 1px solid var(--clr-border);
+    border-radius: 18px; padding: 20px; text-align: center;
+    box-shadow: 0 24px 60px rgba(0,0,0,.5);
+}
+.song-info-art {
+    width: 160px; height: 160px; object-fit: cover; border-radius: 12px;
+    margin: 0 auto 14px; display: block;
+}
+.song-info-title { margin: 0 0 14px; font-size: 1.15rem; }
+.song-info-rows { margin: 0; text-align: left; }
+.song-info-row {
+    display: flex; gap: 14px; justify-content: space-between;
+    padding: 7px 2px; border-bottom: 1px solid rgba(255,255,255,.07);
+}
+.song-info-row dt { color: var(--clr-text-muted); font-size: .85rem; flex: none; }
+.song-info-row dd { margin: 0; font-size: .9rem; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.song-info-empty { color: var(--clr-text-muted); font-size: .9rem; }
+.song-info-close {
+    margin-top: 18px; min-height: 44px; padding: 0 28px;
+    border: 0; border-radius: 999px; background: #fff; color: #0d1b2a;
+    font: 700 .95rem 'Outfit', sans-serif; cursor: pointer;
+}
+#navPlayerBtn { cursor: pointer; }
+#mobileTrackTitle { cursor: pointer; }
+
 .queue-empty {
     flex: 1;
     display: flex;
@@ -4064,6 +4120,9 @@ body.appearance-light .vc-del { color: rgba(13,22,40,.75); }
         height: auto;
         min-height: 100dvh;
         overflow-y: auto;
+        overflow-x: hidden;
+        /* Desktop UI-scale zoom must not force horizontal scroll on phones. */
+        zoom: 1 !important;
     }
 
     .glass-nav,
@@ -4263,15 +4322,17 @@ body.appearance-light .vc-del { color: rgba(13,22,40,.75); }
     .mobile-chapter-line[hidden] { display: none; }
 
     .mobile-transport {
-        display: flex; align-items: center; justify-content: center; gap: 14px;
-        margin-top: 16px;
+        display: flex; align-items: center; justify-content: center; gap: 8px;
+        margin-top: 16px; min-width: 0;
     }
     .mobile-transport-btn {
         position: relative;
         width: 48px; height: 48px; border-radius: 50%;
         border: 0; background: transparent; color: var(--clr-text);
         display: flex; align-items: center; justify-content: center;
-        cursor: pointer; padding: 0; flex: none;
+        cursor: pointer; padding: 0;
+        /* Shrink gracefully on ~320px phones instead of overflowing. */
+        flex: 1 1 0; min-width: 0;
     }
     .mobile-skip30-label {
         position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -4427,6 +4488,18 @@ body.appearance-light .vc-del { color: rgba(13,22,40,.75); }
     .mobile-queue-sub { color: var(--clr-text-muted); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .mobile-queue-duration { color: var(--clr-text-muted); font-size: 0.8rem; flex: none; }
     .mobile-queue-item.is-active .mobile-queue-title { color: var(--clr-accent); }
+    .mobile-queue-item.is-up-next .mobile-queue-num { color: var(--clr-accent); font-weight: 700; }
+    .mobile-queue-upnext {
+        flex: none; font-size: 9px; font-weight: 700; letter-spacing: .06em;
+        text-transform: uppercase; color: #0d1b2a; background: var(--clr-accent);
+        padding: 2px 6px; border-radius: 999px;
+    }
+    .mobile-queue-playnext {
+        width: 36px; height: 36px; flex: none;
+        border: 0; border-radius: 50%; background: transparent;
+        color: var(--clr-text-muted); cursor: pointer; font-size: 1rem;
+    }
+    .mobile-queue-playnext:active { color: var(--clr-accent); }
     .mobile-queue-remove {
         width: 34px; height: 34px; flex: none;
         border: 0; border-radius: 50%; background: transparent;

@@ -2,13 +2,13 @@
     "name": "Vinyl Player",
     "short_name": "Vinyl Player",
     "description": "Spin your music seamlessly with our web-based vinyl player app. Play local MP3/FLAC files, direct audio URLs, or YouTube links. Enjoy retro vibes with modern streaming—no downloads needed!",
-    "start_url": "/",
-    "id": "/",
+    "start_url": "./",
+    "id": "./",
     "display": "standalone",
     "background_color": "#ffffff",
     "theme_color": "#000000",
     "orientation": "any",
-    "scope": "/",
+    "scope": "./",
     "dir": "ltr",
     "icons": [
         {
@@ -59,7 +59,7 @@
             "name": "Load URL",
             "short_name": "URL",
             "description": "Load audio from a URL",
-            "url": "/?action=load_url",
+            "url": "./?action=load_url",
             "icons": [
                 {
                     "src": "images/favicon.png",
@@ -71,7 +71,7 @@
     ],
     "file_handlers": [
         {
-            "action": "/",
+            "action": "./",
             "accept": {
                 "audio/mpeg": [
                     ".mp3"
@@ -94,7 +94,7 @@
         "entertainment"
     ],
     "share_target": {
-        "action": "/",
+        "action": "./",
         "method": "POST",
         "enctype": "multipart/form-data",
         "params": {
@@ -114,7 +114,7 @@
     "protocol_handlers": [
         {
             "protocol": "web+vinyl",
-            "url": "/?url=%s"
+            "url": "./?url=%s"
         }
     ],
     "launch_handler": {

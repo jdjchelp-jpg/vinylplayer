@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinyl-player-v38';
+const CACHE_NAME = 'vinyl-player-v39';
 const ASSETS = [
     './',
     './index.html',
@@ -49,11 +49,16 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Dev convenience: when served from localhost the server already sends
-    // no-cache headers, so bypass the SW entirely and always hit the network.
-    // Phone/LAN and production keep full offline caching.
+    // Local-first: when served from localhost or a LAN/private IP (a phone
+    // reaching this PC's dev server), bypass the SW entirely and always hit
+    // the network — the server sends no-cache headers, and stale-while-
+    // revalidate would otherwise trap phones on old UI builds. The cache
+    // still installs so the app shell is available if the server stops.
     const host = self.location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1') {
+    const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1'
+        || host.endsWith('.local')
+        || /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host);
+    if (isLocalHost) {
         return;
     }
 
@@ -70,7 +75,7 @@ self.addEventListener('fetch', (event) => {
     // Never cache user media or the large FFmpeg runtime response. This keeps
     // the web app from retaining full audio/video files in Cache Storage.
     const pathname = new URL(event.request.url).pathname;
-    if (pathname.includes('/uploads/') || /\.(mp3|m4a|m4b|wav|flac|ogg|mp4|mkv|webm|wasm)$/i.test(pathname)) {
+    if (/\.(mp3|m4a|m4b|wav|flac|ogg|mp4|mkv|webm|wasm)$/i.test(pathname)) {
         return;
     }
 

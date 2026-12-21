@@ -42,13 +42,17 @@ const COVER_PREFERRED_NAMES = ['cover', 'folder', 'front', 'album', 'artwork', '
 export class VinylPlayer {
     constructor() {
         console.log("VinylPlayer constructor started");
-        // Dev-only: the am-lyrics component's fallback providers (Spotify search,
-        // LyricsPlus mirrors, Unison, Genius worker) all fail from localhost with
-        // CORS/404/429 errors that spam the console on every track. Short-circuit
-        // them locally with empty results — they return nothing usable here anyway,
-        // and our own lrc.red lookup (lrc.red host) is unaffected. Production is
-        // untouched (the component may work from the deployed origin).
-        if (['localhost', '127.0.0.1'].includes(location.hostname) && !window.__lyricsProviderGuard) {
+        // Local-first: the am-lyrics component's fallback providers (Spotify
+        // search, LyricsPlus mirrors, Unison, Genius worker) fail from local
+        // origins with CORS/404/429 errors that spam the console on every
+        // track. Short-circuit them on localhost AND LAN/private-IP origins
+        // (phones reach this server via 192.168.x.x) — they return nothing
+        // usable anyway, and our own lrc.red lookup is unaffected.
+        const _host = location.hostname;
+        const _isLocalOrigin = _host === 'localhost' || _host === '127.0.0.1' || _host === '::1'
+            || _host.endsWith('.local')
+            || /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(_host);
+        if (_isLocalOrigin && !window.__lyricsProviderGuard) {
             window.__lyricsProviderGuard = true;
             const blockedHosts = ['api.spotify.com/v1/search', 'unison.boidu.dev', 'lyricsplus.binimum.org', 'lyricsplus-seven.vercel.app', 'lyricsplus.prjktla.workers.dev', 'lyrics-plus-backend.vercel.app', 'fetch-genius.samidy.workers.dev'];
             const originalFetch = window.fetch.bind(window);
@@ -710,6 +714,7 @@ export class VinylPlayer {
         m.sheet?.addEventListener('click', (e) => { if (e.target === m.sheet) this._closeMobileMore(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this._closeMobileMore(); });
 
+        m.title?.addEventListener('click', () => this.showSongInfo());
         m.prevBtn?.addEventListener('click', () => this.playPrevious());
         m.nextBtn?.addEventListener('click', () => this.playNext());
         m.playBtn?.addEventListener('click', () => this.togglePlay());
@@ -977,7 +982,7 @@ export class VinylPlayer {
         m.queue.appendChild(head);
         queue.forEach((track, idx) => {
             const row = document.createElement('div');
-            row.className = 'mobile-queue-item' + (idx === currentIdx ? ' is-active' : '');
+            row.className = 'mobile-queue-item' + (idx === currentIdx ? ' is-active' : '') + (idx === currentIdx + 1 ? ' is-up-next' : '');
             const dur = Number.isFinite(track.duration) && track.duration > 0 ? this.formatTime(track.duration)
                 : (idx === currentIdx ? this.formatTime((this.isVideo ? this.localVideo : this.localAudio)?.duration || 0) : '—');
             row.innerHTML = `<span class="mobile-queue-num">${String(idx + 1).padStart(2, '0')}</span>
@@ -985,8 +990,14 @@ export class VinylPlayer {
                     <span class="mobile-queue-title">${this._escHtml(track.title || 'Unknown')}</span>
                     <span class="mobile-queue-sub">${this._escHtml(track.artist || track.author ? `♫ ${track.artist || track.author}` : (track.isVideo ? 'Video' : 'Audio'))}</span>
                 </span><span class="mobile-queue-duration">${dur}</span>
+                ${idx === currentIdx + 1 ? '<span class="mobile-queue-upnext">Up next</span>' : ''}
+                <button class="mobile-queue-playnext" type="button" aria-label="Play next" title="Play next">⤓</button>
                 <button class="mobile-queue-remove" type="button" aria-label="Remove">✕</button>`;
             row.addEventListener('click', () => this._playMobileTrack(idx));
+            row.querySelector('.mobile-queue-playnext')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.moveQueueTrack(idx, 'play-next');
+            });
             row.querySelector('.mobile-queue-remove')?.addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.removeFromQueue(idx);
@@ -1298,6 +1309,16 @@ export class VinylPlayer {
             });
         }
 
+        // Now-playing title (nav bar shows the track title while playing) →
+        // song information panel. Playback is never interrupted.
+        this.elements.navPlayerBtn?.addEventListener('click', () => this.showSongInfo());
+        document.getElementById('songInfoCloseBtn')?.addEventListener('click', () => this.closeSongInfo());
+        document.getElementById('songInfoModal')?.addEventListener('click', (e) => {
+            if (e.target.id === 'songInfoModal') this.closeSongInfo();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') this.closeSongInfo();
+        });
         this.elements.navSettingsBtn?.addEventListener('click', () => this.elements.settingsBtn?.click());
         this.elements.navQueueBtn?.addEventListener('click', () => this.toggleQueuePanel(true));
         this.elements.navLyricsBtn?.addEventListener('click', () => {
@@ -2746,8 +2767,28 @@ export class VinylPlayer {
             jsmediatags.read(track.file, {
                 onSuccess: async (tag) => {
                     const tags = tag.tags;
-                    if (tags.title) this.elements.textTitle.textContent = tags.title;
-                    if (tags.artist) this.elements.textAuthor.textContent = tags.artist;
+                    if (tags.title) { this.elements.textTitle.textContent = tags.title; track.title = tags.title; }
+                    if (tags.artist) { this.elements.textAuthor.textContent = tags.artist; track.artist = tags.artist; }
+                    // Full embedded metadata for the song-info panel. Only fields
+                    // actually present in the file are kept — nothing is invented.
+                    const _join = (v) => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v != null && String(v).trim() ? String(v) : '');
+                    track.songInfo = {
+                        title: _join(tags.title),
+                        artist: _join(tags.artist),
+                        album: _join(tags.album),
+                        albumArtist: _join(tags.albumArtist || tags.originalAlbum),
+                        composer: _join(tags.composer),
+                        genre: _join(tags.genre),
+                        year: _join(tags.year),
+                        trackNumber: _join(tags.track),
+                        copyright: _join(tags.copyright),
+                        encoder: _join(tags.encoder || tags.encoderTech),
+                    };
+                    if (track.songInfo.album) track.album = track.songInfo.album;
+                    if (track.songInfo.albumArtist && !track.albumArtist) track.albumArtist = track.songInfo.albumArtist;
+                    if (track.songInfo.composer && !track.composer) track.composer = track.songInfo.composer;
+                    if (track.songInfo.genre && !track.genre) track.genre = track.songInfo.genre;
+                    if (track.songInfo.year && !track.year) track.year = track.songInfo.year;
                     if (this.elements.lyricsTrackTitle) this.elements.lyricsTrackTitle.textContent = this.elements.textTitle.textContent;
                     if (this.elements.lyricsTrackArtist) this.elements.lyricsTrackArtist.textContent = this.elements.textAuthor.textContent;
                     this.updateDesc(this.elements.textAuthor.textContent, this.elements.textTitle.textContent);
@@ -2815,6 +2856,9 @@ export class VinylPlayer {
                         cover: track.artworkThumbUrl || base64,
                         thumbUrl: track.artworkThumbUrl || null
                     });
+                    // Tag title/artist/album now live on the track — refresh
+                    // queue/library rows so they stop showing filename values.
+                    if (this.playlistManager.getCurrentTrack() === track) this.renderQueue();
                 },
                 onError: (error) => {
                     console.log('Error reading tags:', error);
@@ -2982,7 +3026,7 @@ export class VinylPlayer {
         // Same lookup already running: don't start a second one.
         if (this._lrcRedInflight.has(key)) return this._lrcRedInflight.get(key);
 
-        const clientId = 'BluePeak Vinyl Player/1.0 (https://bluepeakvinylplayer.vercel.app/; contact@bluepeakvinylplayer.vercel.app)';
+        const clientId = 'BP Vinyl Player/1.0 (local-first player)';
         const headers = { 'X-Client-ID': clientId, Accept: 'application/json' };
         const lookup = (async () => {
             try {
@@ -4148,7 +4192,7 @@ export class VinylPlayer {
 
         queue.forEach((track, idx) => {
             const item = document.createElement('div');
-            item.className = 'queue-item' + (idx === currentIdx ? ' active' : '');
+            item.className = 'queue-item' + (idx === currentIdx ? ' active' : '') + (idx === currentIdx + 1 ? ' is-up-next' : '');
             item.dataset.index = idx;
 
             const subtitle = track.artist || track.author
@@ -4183,12 +4227,18 @@ export class VinylPlayer {
                     <div class="queue-item-subtitle">${subtitle}</div>
                 </div>
                 <span class="queue-item-duration">${duration}</span>
+                ${idx === currentIdx + 1 ? '<span class="queue-up-next-badge">Up next</span>' : ''}
+                <span class="queue-item-actions">
+                    <button class="queue-action-btn" type="button" data-action="play-next" title="Play next" aria-label="Play next">⤓</button>
+                    <button class="queue-action-btn" type="button" data-action="top" title="Move to top" aria-label="Move to top">⇤</button>
+                    <button class="queue-action-btn" type="button" data-action="end" title="Move to end" aria-label="Move to end">⇥</button>
+                </span>
                 <button class="queue-remove-btn" title="Remove from queue" aria-label="Remove">✕</button>
             `;
 
-            // Click to play (but not when the click started a drag or hit remove)
+            // Click to play (but not when the click started a drag or hit an action)
             item.addEventListener('click', (e) => {
-                if (e.target.closest('.queue-remove-btn') || e.target.closest('.queue-drag-handle')) return;
+                if (e.target.closest('.queue-remove-btn') || e.target.closest('.queue-drag-handle') || e.target.closest('.queue-action-btn')) return;
                 if (this._queueDragMoved) return;
                 this.playlistManager.currentTrackIndex = idx;
                 this.playTrack(this.playlistManager.getCurrentTrack());
@@ -4198,6 +4248,14 @@ export class VinylPlayer {
             item.querySelector('.queue-remove-btn').addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.removeFromQueue(idx);
+            });
+
+            // Play next / move to top / move to end
+            item.querySelectorAll('.queue-action-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.moveQueueTrack(idx, btn.dataset.action);
+                });
             });
 
             // Drag-and-drop reorder (grip handle starts the drag)
@@ -4282,6 +4340,68 @@ export class VinylPlayer {
             this._dragSrcIndex = null;
             this.renderQueue();
         });
+    }
+
+    /** Queue actions: play-next / move-to-top / move-to-end for a row. */
+    moveQueueTrack(index, action) {
+        const pm = this.playlistManager;
+        let changed = false;
+        if (action === 'play-next') changed = pm.playNextAt(index);
+        else if (action === 'top') changed = pm.moveToTop(index);
+        else if (action === 'end') changed = pm.moveToEnd(index);
+        if (changed) {
+            this.renderQueue();
+            const track = pm.playlist[pm.currentTrackIndex + (action === 'play-next' ? 1 : 0)];
+            this.showNotification(`"${track?.title || 'Track'}": ${action === 'play-next' ? 'will play next' : action === 'top' ? 'moved to top' : 'moved to end'}`, 'success');
+        }
+    }
+
+    /**
+     * Song information panel (now-playing title click). Shows only metadata
+     * actually present in the file plus duration/artwork known to the player.
+     * Opening/closing never touches playback.
+     */
+    showSongInfo() {
+        const modal = document.getElementById('songInfoModal');
+        const track = this.playlistManager?.getCurrentTrack?.();
+        if (!modal || !track) {
+            this.showNotification('Nothing is playing yet — load a track first.', 'error');
+            return;
+        }
+        const info = track.songInfo || {};
+        const media = this.isVideo ? this.localVideo : this.localAudio;
+        const rows = [
+            ['Title', info.title || track.title || this.elements.textTitle?.textContent || ''],
+            ['Artist', info.artist || track.artist || track.author || this.elements.textAuthor?.textContent || ''],
+            ['Album', info.album || track.album || ''],
+            ['Album artist', info.albumArtist || track.albumArtist || ''],
+            ['Composer', info.composer || track.composer || ''],
+            ['Genre', info.genre || track.genre || ''],
+            ['Year', info.year || track.year || ''],
+            ['Track', info.trackNumber || (track.trackNumber != null ? String(track.trackNumber) : '')],
+            ['Duration', Number.isFinite(media?.duration) && media.duration > 0 ? this.formatTime(media.duration) : (Number.isFinite(track.duration) && track.duration > 0 ? this.formatTime(track.duration) : '')],
+            ['Copyright', info.copyright || ''],
+            ['Encoder', info.encoder || ''],
+            ['Format', track.file ? (track.file.name.split('.').pop() || '').toUpperCase() : (track.isVideo ? 'Video' : '')],
+        ].filter(([, v]) => v != null && String(v).trim() !== '');
+
+        const list = document.getElementById('songInfoRows');
+        list.innerHTML = rows.map(([k, v]) =>
+            `<div class="song-info-row"><dt>${this._escHtml(k)}</dt><dd>${this._escHtml(String(v))}</dd></div>`
+        ).join('') || '<p class="song-info-empty">No embedded metadata found in this file.</p>';
+
+        const art = document.getElementById('songInfoArt');
+        const artUrl = track.artworkThumbUrl || track.artworkUrl || '';
+        art.src = artUrl;
+        art.style.display = artUrl ? '' : 'none';
+
+        modal.hidden = false;
+        document.getElementById('songInfoCloseBtn')?.focus();
+    }
+
+    closeSongInfo() {
+        const modal = document.getElementById('songInfoModal');
+        if (modal) modal.hidden = true;
     }
 
     /** Remove a track at the given queue index. */
